@@ -6,15 +6,23 @@ namespace Harness.Services;
 
 public class OllamaClient(HttpClient client)
 {
+    // The installed models that can chat. Ollama also lists embedding and decision models, which cannot.
     public async Task<string?[]> GetModelsAsync(CancellationToken ct)
     {
         using var response = await client.GetAsync("/api/tags", ct);
         response.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
 
-        return json.RootElement.GetProperty("models").EnumerateArray()
+        return json.RootElement.GetProperty("models").EnumerateArray().Where(CanChat)
             .Select(m => m.GetProperty("name").GetString()).ToArray();
     }
+
+    // Embedding models may claim tools and thinking, so only "completion" counts. Older versions of Ollama do not
+    // list capabilities; there the name has to do.
+    private static bool CanChat(JsonElement model) =>
+        model.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.Array
+            ? capabilities.EnumerateArray().Any(c => c.GetString() == "completion")
+            : !(model.GetProperty("name").GetString() ?? "").Contains("embed", StringComparison.OrdinalIgnoreCase);
 
     public async Task<ModelCapabilities> GetCapabilitiesAsync(string model, CancellationToken ct)
     {

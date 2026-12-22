@@ -31,6 +31,7 @@ public class ChatDb(DbContextOptions<ChatDb> options, CurrentProfile? current = 
     public DbSet<Watch> Watches => Set<Watch>();
     public DbSet<Skill> Skills => Set<Skill>();
     public DbSet<TrustedSite> TrustedSites => Set<TrustedSite>();
+    public DbSet<ShownPhoto> ShownPhotos => Set<ShownPhoto>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<IndexedDocument> Documents => Set<IndexedDocument>();
     public DbSet<DocumentChunk> DocumentChunks => Set<DocumentChunk>();
@@ -73,6 +74,8 @@ public class ChatDb(DbContextOptions<ChatDb> options, CurrentProfile? current = 
         Owned<Skill>(model);
         Owned<TrustedSite>(model);
         model.Entity<TrustedSite>().HasIndex(s => new { s.ProfileId, s.Host }).IsUnique();
+        Owned<ShownPhoto>(model);
+        model.Entity<ShownPhoto>().HasIndex(p => new { p.ProfileId, p.Url }).IsUnique();
         Owned<Project>(model);
         Owned<IndexedDocument>(model);
         Owned<DocumentChunk>(model);

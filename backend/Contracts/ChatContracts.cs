@@ -93,6 +93,8 @@ public record ToolResult(
     // whose every such call found nothing new finishes without a notification.
     bool? HasNews = null,
     // Pictures the tool made (such as an edited photo), shown with the reply and kept with it.
-    IReadOnlyList<AttachmentRef>? Images = null);
+    IReadOnlyList<AttachmentRef>? Images = null,
+    // Addresses of photos on the web that came with the result. The chat may load these and no others.
+    IReadOnlyList<string>? Photos = null);
 
 public record ToolLimits(int SearchResults = 8, int PageCharacters = 8000);

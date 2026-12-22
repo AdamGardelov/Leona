@@ -600,7 +600,10 @@ public partial class ToolRegistry(
             _pages[url] = page;
         }
 
-        return PageReader.Read(page.Title, page.Url, page.Text, find, offset, Limits.PageCharacters, page.Image);
+        return PageReader.Read(page.Title, page.Url, page.Text, find, offset, Limits.PageCharacters, page.Image) with
+        {
+            Photos = page.Image is null ? null : [page.Image]
+        };
     }
 
     private async Task<ToolResult> SearchDocumentsAsync(DocumentIndex index, string query, CancellationToken ct)

@@ -95,6 +95,9 @@ with tempfile.TemporaryDirectory(prefix='leona-lifecycle-') as temp:
     proc=start()
     try:
         check(request('/runs','POST',{}, {'Origin':'https://untrusted.example'})[0]==403,'cross-origin writes rejected')
+        with urllib.request.urlopen(base+'/settings',timeout=15) as r:
+            check(r.headers['X-Frame-Options']=='DENY' and "frame-ancestors 'none'" in r.headers['Content-Security-Policy'],'other sites cannot frame Leona')
+        check(request('/images?url=https%3A%2F%2Fexample.com%2Fa.png%3Fd%3Dsecret')[0]==404,'photos no tool returned are not fetched')
         r=run('Create allowed.txt'); approval,cursor=pending(r)
         check(not pathlib.Path(temp,'workspace/allowed.txt').exists(),'file absent before approval')
         check(request('/conversations/'+str(r['conversationId']),'DELETE')[0]==409,'deletion blocked while approval pending')

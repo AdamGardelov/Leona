@@ -81,6 +81,7 @@ public class ProfileService(ChatDb db, CurrentProfile current, RemoteAccess remo
         await db.Memories.IgnoreQueryFilters().Where(m => m.ProfileId == id).ExecuteDeleteAsync(ct);
         await db.Skills.IgnoreQueryFilters().Where(s => s.ProfileId == id).ExecuteDeleteAsync(ct);
         await db.TrustedSites.IgnoreQueryFilters().Where(s => s.ProfileId == id).ExecuteDeleteAsync(ct);
+        await db.ShownPhotos.IgnoreQueryFilters().Where(p => p.ProfileId == id).ExecuteDeleteAsync(ct);
         db.Profiles.Remove(profile);
         await db.SaveChangesAsync(ct);
         uploads.DeleteProfile(id);

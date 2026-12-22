@@ -117,6 +117,20 @@ using (var scope = app.Services.CreateScope())
 var remote = app.Services.GetRequiredService<RemoteAccess>();
 await remote.LoadAsync(CancellationToken.None);
 
+// The computer needs no sign-in, so no other site may show Leona in a frame and trick a click out of the user.
+// Pages load scripts, styles and pictures from Leona only.
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers.ContentSecurityPolicy =
+        "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; " +
+        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+    headers.XFrameOptions = "DENY";
+    headers.XContentTypeOptions = "nosniff";
+    headers["Referrer-Policy"] = "no-referrer";
+    await next(context);
+});
+
 // Tailscale Serve proxies the tailnet to localhost. Trust its forwarding headers only from this
 // machine, so proxied requests carry the real client address (and need pairing) and HTTPS is known.
 var forwarded = new ForwardedHeadersOptions

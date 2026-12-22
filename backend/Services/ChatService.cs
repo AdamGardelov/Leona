@@ -43,19 +43,32 @@ public partial class ChatService(
     // Tools whose saved arguments and results hold a whole e-mail.
     private static readonly HashSet<string> s_mailTools = ["mail_draft", "mail_send"];
 
+    // Ollama reuses its work on a prompt up to the first difference, and re-reading a long chat takes seconds. So
+    // what comes first stays the same between turns: the history drops old messages several at a time.
+    private const int HistoryMessages = 16;
+    private const int HistoryStep = 8;
+
     private const int MaxToolRounds = 4;
     private const int MaxToolCalls = 8;
     // Scheduled tasks, such as going through the inbox and its attachments, may take more steps.
     private const int ScheduledToolRounds = 12;
     private const int ScheduledToolCalls = 24;
 
-    // The date and time let the model resolve "today" and "tomorrow" for calendars and schedules.
+    // The date lets the model resolve "today" and "tomorrow" for calendars and schedules. The time changes every
+    // minute, so it comes last instead (see Clock).
     private static string BuildSystemPrompt(AppSettings settings) =>
-        SystemPrompt + $"\n\nCurrent local time: {DateTime.Now.ToString("dddd yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}." +
+        SystemPrompt + $"\n\nToday is {DateTime.Now.ToString("dddd yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}." +
         (string.IsNullOrWhiteSpace(settings.CustomInstructions)
             ? ""
             : "\n\nThe user's own preferences (follow them unless they conflict with the rules above):\n" +
               settings.CustomInstructions);
+
+    private static string Clock() =>
+        $"Current local time: {DateTime.Now.ToString("dddd yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.";
+
+    // How many of a chat's oldest messages are left out. It moves in steps, so most turns only add to the prompt.
+    public static int HistoryStart(int total) =>
+        total <= HistoryMessages ? 0 : (total - HistoryMessages) / HistoryStep * HistoryStep;
 
     public async Task<int> GenerateAsync(int id, ChatRequest input, Func<ChatEvent, Task> emit, CancellationToken ct,
         Func<Guid, ToolCall, ChatRequest, CancellationToken, Task<ToolResult>>? executeTool = null)
@@ -110,11 +123,10 @@ public partial class ChatService(
             }
             // A scheduled task starts fresh each time: earlier runs stay in its chat for the user, but a small
             // model given them answers from old results instead of looking again.
+            var completed = db.Messages.AsNoTracking().Where(m => m.ConversationId == id && m.Complete);
             var history = input.Scheduled
                 ? []
-                : await db.Messages.AsNoTracking().Where(m => m.ConversationId == id && m.Complete)
-                    .OrderByDescending(m => m.Id).Take(16).ToListAsync(ct);
-            history.Reverse();
+                : await completed.OrderBy(m => m.Id).Skip(HistoryStart(await completed.CountAsync(ct))).ToListAsync(ct);
             var messages = history.Select(m => new OllamaMessage(m.Role, WithAttachmentNotes(m))).ToList();
             messages.Insert(0, new OllamaMessage("system", systemPrompt));
             var evidence = input.Scheduled
@@ -194,6 +206,8 @@ public partial class ChatService(
 
             var capabilities = await ollama.GetCapabilitiesAsync(input.Model, ct);
             var (userContent, images) = await AttachAsync(input, attachments, capabilities, settings, emit, ct);
+            messages.Add(new OllamaMessage("user", Clock()));
+            messages.Add(new OllamaMessage("assistant", "Noted."));
             messages.Add(new OllamaMessage("user", userContent, Images: images.Count > 0 ? images : null));
             var limits = ContextBudget.Limits(settings, capabilities, input);
             var inputBudget = limits.ContextWindow - limits.NumPredict;
@@ -220,10 +234,13 @@ public partial class ChatService(
             {
                 await tools.PrepareAsync(input, ct);
                 var all = tools.Definitions(input);
-                // The previous question and the tools used lately keep follow-ups such as "yes, send it" working.
-                (definitions, _) = ToolSelector.Select(all, input.Text + "\n" + previousQuestion?.Content,
-                    evidence.Select(e => e.ToolName), attachments.Any(a => a.Kind == UploadKind.Document),
-                    attachments.Any(a => a.Kind == UploadKind.Image), tools.Vocabulary, project?.Files > 0);
+                // The chat's earlier questions and files count too. That keeps follow-ups such as "yes, send it"
+                // working, and the tools, which come first in the prompt, the same from turn to turn.
+                var questions = history.Where(m => m.Role == "user").ToList();
+                var files = questions.SelectMany(m => AttachmentsOf(m.AttachmentsJson)).Concat(attachments).ToList();
+                (definitions, _) = ToolSelector.Select(all, string.Join("\n", questions.Select(m => m.Content).Append(input.Text)),
+                    evidence.Select(e => e.ToolName), files.Any(a => a.Kind == UploadKind.Document),
+                    files.Any(a => a.Kind == UploadKind.Image), tools.Vocabulary, project?.Files > 0);
                 if (definitions.Count < all.Count)
                     await emit(new ChatEvent("status", $"Offering {definitions.Count} of {all.Count} tools"));
             }
@@ -479,6 +496,7 @@ public partial class ChatService(
                             result.Content.Contains("```draft") || call.Function.Name == "mail_search" ? 24000 : 1800),
                         SourcesJson = sourceData
                     });
+                    await ShownPhotos.RememberAsync(db, result.Photos ?? [], ct);
                     await db.SaveChangesAsync(ct);
                     // The model sees the full page window; saved evidence stays a short excerpt.
                     // A full mail search carries several messages and their documents in one result.
