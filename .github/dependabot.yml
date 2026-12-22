@@ -1,0 +1,40 @@
+# Weekly version updates. A new release waits out a cooldown first, so a bad or hijacked one has time to be
+# found and pulled. Security updates ignore the cooldown; they need "Dependabot security updates" turned on
+# under the repository's Settings › Advanced Security.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories:
+      - /backend
+      - /tests/Harness.Checks
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    groups:
+      nuget:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    groups:
+      npm:
+        update-types: [minor, patch]
+
+  # torch and torchvision only work in matching versions, so everything here moves together.
+  - package-ecosystem: pip
+    directory: /photo
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 14
+      semver-major-days: 30
+    groups:
+      photo:
+        patterns: ["*"]
