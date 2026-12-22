@@ -266,6 +266,30 @@ try
     }, default);
     Check(handler.Calls == 5 && events.Any(e => e.Text?.Contains("Tool limit") == true), "repeated calls receive a final answer without tools");
 
+    // The start of the prompt stays the same between turns, so Ollama does not read the whole chat again.
+    Check(!System.Text.RegularExpressions.Regex.IsMatch(handler.LastSystemPrompt, @"\d{2}:\d{2}") &&
+          handler.LastSystemPrompt.Contains(DateTime.Now.ToString("yyyy-MM-dd")) && handler.LastMessages.Contains("Current local time: "),
+        "the system prompt has the date, and the time comes later");
+    Check(ChatService.HistoryStart(16) == 0 && Enumerable.Range(17, 7).All(n => ChatService.HistoryStart(n) == 0) &&
+          Enumerable.Range(24, 8).All(n => ChatService.HistoryStart(n) == 8), "old messages leave the prompt several at a time");
+
+    // Photos: only addresses a tool returned are loaded, and only for the profile that saw them.
+    await ShownPhotos.RememberAsync(db, ["https://photos.test/a b.jpg", "https://photos.test/a b.jpg", "file:///etc/passwd"], default);
+    await db.SaveChangesAsync();
+    await ShownPhotos.RememberAsync(db, ["https://photos.test/a%20b.jpg"], default);
+    await db.SaveChangesAsync();
+    Check(await db.ShownPhotos.CountAsync() == 1 && await ShownPhotos.AllowsAsync(db, "https://photos.test/a%20b.jpg", default),
+        "photos a tool returned can be shown, and are kept once");
+    Check(!await ShownPhotos.AllowsAsync(db, "https://photos.test/a%20b.jpg?d=secret", default) &&
+          !await ShownPhotos.AllowsAsync(db, "file:///etc/passwd", default), "a photo address the model made up is refused");
+    using (var otherDb = new ChatDb(new DbContextOptionsBuilder<ChatDb>().UseSqlite(connection).Options, new CurrentProfile { Id = 2 }))
+        Check(!await ShownPhotos.AllowsAsync(otherDb, "https://photos.test/a%20b.jpg", default), "photos stay with their profile");
+    Check(!db.Database.HasPendingModelChanges(), "the migrations match the model");
+
+    using (var modelHttp = new HttpClient(new FakeModelList()) { BaseAddress = new Uri("http://ollama.test") })
+        Check((await new OllamaClient(modelHttp).GetModelsAsync(default)).SequenceEqual(["chat:4b", "old-chat:7b"]),
+            "embedding and decision models are not offered for chat");
+
     var conversationService = new ConversationService(db);
     var disposable = await conversationService.CreateAsync(default);
     var disposableMessage = new Message { ConversationId = disposable.Id, Role = "user", Content = "delete test" };
@@ -1124,6 +1148,24 @@ sealed class FakeOllama : HttpMessageHandler
                 : "{\"message\":{\"content\":\"Saved successfully.\"},\"prompt_eval_count\":321,\"eval_count\":12,\"eval_duration\":300000000,\"done_reason\":\"stop\",\"done\":true}\n";
         return new(HttpStatusCode.OK) { Content = new StringContent(chunk) };
     }
+}
+// The newest model is an embedding model that claims tools, as qwen3-embedding does. The last two have no
+// capabilities, as in older versions of Ollama.
+sealed class FakeModelList : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""
+                {"models":[
+                  {"name":"embedder:1b","capabilities":["tools","thinking","embedding"]},
+                  {"name":"decider:2b","capabilities":["decision"]},
+                  {"name":"chat:4b","capabilities":["completion","tools"]},
+                  {"name":"old-embedding:1b"},
+                  {"name":"old-chat:7b"}
+                ]}
+                """)
+        });
 }
 sealed class TestClients : IHttpClientFactory
 {

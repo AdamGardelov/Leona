@@ -708,7 +708,8 @@ public class PersonalTools(
                     var places = CommaList(args.Optional("places", 500)) is { Count: > 0 } named ? named : ActivityService.FamilyPlaces.ToList();
                     var found = await activities.ForDayAsync(day, words, places, ct);
                     return new ToolResult(ActivityService.Format(found.Take(30).ToList(), day),
-                        Summary: found.Count == 1 ? "1 activity" : $"{found.Count} activities");
+                        Summary: found.Count == 1 ? "1 activity" : $"{found.Count} activities",
+                        Photos: found.Take(30).Select(a => a.Image).OfType<string>().ToList());
                 }
             case "weather" when weather is not null:
                 {

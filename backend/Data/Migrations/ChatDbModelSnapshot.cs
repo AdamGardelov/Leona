@@ -621,6 +621,29 @@ namespace Harness.Data.Migrations
                     b.ToTable("ScheduledTasks");
                 });
 
+            modelBuilder.Entity("Harness.Models.ShownPhoto", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ProfileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("ProfileId", "Url")
+                        .IsUnique();
+
+                    b.ToTable("ShownPhotos");
+                });
+
             modelBuilder.Entity("Harness.Models.Skill", b =>
                 {
                     b.Property<int>("Id")

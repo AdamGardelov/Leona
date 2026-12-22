@@ -1,9 +1,11 @@
+using Harness.Data;
 using Harness.Services;
 
 namespace Harness.Endpoints;
 
 // Pictures shown in replies, such as an event's photo, are fetched here rather than by the browser, so
-// the sites never see which device looks at them.
+// the sites never see which device looks at them. Only addresses a tool returned are fetched: one the model
+// wrote itself could carry private text out, with no approval.
 public static class ImageEndpoints
 {
     public static void MapImageEndpoints(this IEndpointRouteBuilder app)
@@ -11,8 +13,12 @@ public static class ImageEndpoints
         app.MapGet("/api/images", GetAsync);
     }
 
-    private static async Task<IResult> GetAsync(string url, PublicWebClient web, HttpContext context, CancellationToken ct)
+    private static async Task<IResult> GetAsync(string url, PublicWebClient web, ChatDb db, HttpContext context,
+        CancellationToken ct)
     {
+        if (!await ShownPhotos.AllowsAsync(db, url, ct))
+            return Results.NotFound();
+
         FetchedPage image;
         try
         {
