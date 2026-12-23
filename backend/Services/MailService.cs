@@ -129,7 +129,7 @@ public partial class MailService(AccountService accounts)
     // The message as the user would write it in a draft block: recipients, subject, a blank line, the text.
     public static string DraftText(MimeMessage message) =>
         $"To: {message.To}" + (message.Cc.Count > 0 ? $"\nCc: {message.Cc}" : "") +
-        $"\nSubject: {message.Subject}\n\n{(message.TextBody ?? PageTextExtractor.HtmlToText(message.HtmlBody ?? "")).TrimEnd()}";
+        $"\nSubject: {message.Subject}\n\n{(string.IsNullOrWhiteSpace(message.TextBody) ? PageTextExtractor.HtmlToText(message.HtmlBody ?? "") : message.TextBody).TrimEnd()}";
 
     // Drafts and Sent through SPECIAL-USE when the server has it, else common names.
     private static async Task<IMailFolder?> SpecialAsync(ImapClient client, SpecialFolder special, string[] names,
@@ -198,7 +198,7 @@ public partial class MailService(AccountService accounts)
         // List-Unsubscribe marks newsletters and other bulk mail, which is what people most often clear out.
         var summaries = await folder.FetchAsync(latest, new FetchRequest(
             MessageSummaryItems.Envelope | MessageSummaryItems.Flags | MessageSummaryItems.UniqueId |
-            MessageSummaryItems.PreviewText, [HeaderId.ListUnsubscribe]), ct);
+            MessageSummaryItems.BodyStructure | MessageSummaryItems.PreviewText, [HeaderId.ListUnsubscribe]), ct);
         var lines = new List<string>();
         var detailed = 0;
         foreach (var s in summaries.OrderByDescending(s => s.UniqueId.Id))
@@ -215,6 +215,10 @@ public partial class MailService(AccountService accounts)
             }
 
             var preview = TextMatch.Collapse(s.PreviewText);
+            // The preview comes from the plain-text part, which some senders leave blank beside the HTML.
+            if (preview.Length == 0 && s.HtmlBody is { } part &&
+                await folder.GetBodyPartAsync(s.UniqueId, part, ct) is TextPart html)
+                preview = TextMatch.Collapse(PageTextExtractor.HtmlToText(html.Text));
             lines.Add($"{line}\n  {ContextBudget.Excerpt(preview, 200)}");
         }
 
@@ -457,11 +461,12 @@ public partial class MailService(AccountService accounts)
         return $"{done} in {account.Label}.";
     }
 
-    // The plain-text part, unless the sender put a style sheet there (SBC does); then the HTML reads better.
+    // The plain-text part, unless it is blank or the sender put a style sheet there (SBC does); then the HTML
+    // reads better.
     public static string BodyText(MimeMessage message)
     {
         var plain = message.TextBody;
-        if (plain is not null && (message.HtmlBody is null || CssRule().Matches(plain).Count < 10))
+        if (!string.IsNullOrWhiteSpace(plain) && (message.HtmlBody is null || CssRule().Matches(plain).Count < 10))
             return plain;
 
         return PageTextExtractor.HtmlToText(message.HtmlBody ?? "") is { Length: > 0 } text ? text : plain ?? "";

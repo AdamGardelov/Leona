@@ -617,6 +617,17 @@ try
     Check(MailService.BodyText(new MimeKit.MimeMessage { Body = styled.ToMessageBody() }) == "Faktura 412 kr, förfaller 30 okt" &&
           MailService.BodyText(new MimeKit.MimeMessage { Body = new MimeKit.BodyBuilder { TextBody = "Hej: kom kl 8; ta med mat;", HtmlBody = "<p>x</p>" }.ToMessageBody() }) == "Hej: kom kl 8; ta med mat;",
         "a style sheet in the plain-text part falls back to the HTML");
+    var blankText = new MimeKit.MimeMessage
+    {
+        Body = new MimeKit.MultipartAlternative
+        {
+            new MimeKit.TextPart("plain") { Text = " \u00a0\r\n" },
+            new MimeKit.TextPart("html") { Text = "<p>Mötet är den 7 januari.</p>" }
+        }
+    };
+    Check(MailService.BodyText(blankText) == "Mötet är den 7 januari." && MailService.DraftText(blankText).EndsWith("Mötet är den 7 januari.") &&
+          MailService.BodyText(new MimeKit.MimeMessage { Body = new MimeKit.TextPart("plain") { Text = "" } }) == "",
+        "mail with a blank text part shows its HTML");
     Check(ToolRegistry.RequiresApproval(Call("mail_draft", new { }), new ChatRequest("x", "test", false, Accounts: true, Scheduled: true)) &&
           !ToolRegistry.RequiresApproval(Call("mail_draft", new { }), new ChatRequest("x", "test", false, Accounts: true)),
         "scheduled tasks ask before saving an e-mail draft");
