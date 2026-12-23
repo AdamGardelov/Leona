@@ -35,7 +35,7 @@ public class PersonalTools(
 
     public const string ExpensesHeader = "date,merchant,amount,currency,category,note\n";
 
-    // Each profile has its own spreadsheet outside the workspace, downloadable under Settings › Accounts.
+    // Each profile has its own spreadsheet outside the workspace, downloadable under Inställningar › Konton.
     private string ExpensesFile => personalFiles.ExpensesPath(ProfileId);
 
     public static readonly HashSet<string> Names =
@@ -281,7 +281,7 @@ public class PersonalTools(
     private static Account Pick(List<Account> list, string? label, string what)
     {
         if (list.Count == 0)
-            throw new ArgumentException($"No {what} is connected. Add one in Settings › Accounts.");
+            throw new ArgumentException($"No {what} is connected. Add one in Inställningar › Konton.");
         return label is null
             ? list[0]
             : list.FirstOrDefault(a => a.Label.Equals(label, StringComparison.OrdinalIgnoreCase)) ??
@@ -331,9 +331,18 @@ public class PersonalTools(
         await File.AppendAllLinesAsync(path, keys, ct);
     }
 
-    private static string When(DateTime start, DateTime end, bool allDay) => allDay
-        ? (end.Date > start.Date.AddDays(1) ? $"{start:ddd yyyy-MM-dd}–{end.AddDays(-1):ddd yyyy-MM-dd}, all day" : $"{start:ddd yyyy-MM-dd}, all day")
-        : $"{start:ddd yyyy-MM-dd HH:mm}–{end:HH:mm}";
+    private static readonly CultureInfo s_swedish = CultureInfo.GetCultureInfo("sv-SE");
+
+    // For approval cards, which are in Swedish like the rest of the interface.
+    private static string When(DateTime start, DateTime end, bool allDay)
+    {
+        string Day(DateTime day) => day.ToString("ddd yyyy-MM-dd", s_swedish);
+        if (!allDay)
+            return $"{Day(start)} {start:HH:mm}–{end:HH:mm}";
+        return end.Date > start.Date.AddDays(1)
+            ? $"{Day(start)}–{Day(end.AddDays(-1))}, hela dagen"
+            : $"{Day(start)}, hela dagen";
+    }
 
     // A new start given as a date alone keeps the event's time of day ("move it to Friday").
     private static CalendarService.Change ChangeOf(ToolArguments args, CalendarService.EventInfo e)
@@ -366,7 +375,7 @@ public class PersonalTools(
         var time = args.Optional("time", 8)?.Trim();
         var selected = Calendars(args);
         if (selected.Count == 0)
-            throw new ArgumentException("No calendar is connected. Add one in Settings › Accounts.");
+            throw new ArgumentException("No calendar is connected. Add one in Inställningar › Konton.");
 
         var found = new List<(Account, CalendarService.Located)>();
         foreach (var account in selected)
@@ -468,12 +477,12 @@ public class PersonalTools(
                     var (account, ids, action) = ManageArgs(args);
                     var verb = action switch
                     {
-                        "archive" => "Move to the archive",
-                        "delete" => "Move to the trash",
-                        "flag" => "Flag",
-                        "unflag" => "Remove the flag from",
-                        "mark_read" => "Mark as read",
-                        _ => "Mark as unread"
+                        "archive" => "Flytta till arkivet",
+                        "delete" => "Flytta till papperskorgen",
+                        "flag" => "Flagga",
+                        "unflag" => "Ta bort flaggan från",
+                        "mark_read" => "Markera som läst",
+                        _ => "Markera som oläst"
                     };
                     // Deleting is refused before asking when there is no trash to move the mail to.
                     var trash = action == "delete"
@@ -483,18 +492,18 @@ public class PersonalTools(
                     var note = action switch
                     {
                         "archive" when await mail.ArchiveNameAsync(account, ct) is null =>
-                            "\n\nThere is no archive folder yet; the folder Archive is created first.",
-                        "delete" => $"\n\nThey can be restored from {trash}.",
+                            "\n\nDet finns ingen arkivmapp än; mappen Archive skapas först.",
+                        "delete" => $"\n\nGår att återställa från {trash}.",
                         _ => ""
                     };
-                    return new Proposal($"{verb} · {account.Label} · {ids.Count} e-mail{(ids.Count == 1 ? "" : "s")}\n\n" +
+                    return new Proposal($"{verb} · {account.Label} · {ids.Count} mejl\n\n" +
                                         await mail.DescribeAsync(account, ids, ct) + note, null);
                 }
             case "calendar_create":
                 {
                     var (account, target, e) = await NewEventAsync(args, ct);
                     return new Proposal(
-                        $"{target.Name} · {account.Label}\n{e.Title}\n{e.StartLocal:dddd yyyy-MM-dd HH:mm}–{e.EndLocal:HH:mm}" +
+                        $"{target.Name} · {account.Label}\n{e.Title}\n{When(e.StartLocal, e.EndLocal, false)}" +
                         (e.Location is null ? "" : $"\n{e.Location}") + (e.Notes is null ? "" : $"\n\n{e.Notes}"), null);
                 }
             case "calendar_update":
@@ -509,13 +518,13 @@ public class PersonalTools(
                     lines.Add(change.Title is { } title ? $"{e.Title} → {title}" : e.Title);
                     lines.Add(after is null ? When(e.Start, e.End, e.AllDay) : $"{When(e.Start, e.End, e.AllDay)} → {after}");
                     if (change.Location is not null)
-                        lines.Add($"Place: {e.Location ?? "none"} → {(change.Location.Length == 0 ? "none" : change.Location)}");
+                        lines.Add($"Plats: {e.Location ?? "ingen"} → {(change.Location.Length == 0 ? "ingen" : change.Location)}");
                     if (change.Notes is not null)
-                        lines.Add(change.Notes.Length == 0 ? "Notes removed" : $"Notes: {change.Notes}");
+                        lines.Add(change.Notes.Length == 0 ? "Anteckningarna tas bort" : $"Anteckningar: {change.Notes}");
                     if (target.Occurrence.Recurring)
                         lines.Add(args.Bool("whole_series")
-                            ? "\nRepeating event: every occurrence changes."
-                            : "\nRepeating event: only this occurrence changes; the rest stay.");
+                            ? "\nÅterkommande händelse: alla tillfällen ändras."
+                            : "\nÅterkommande händelse: bara det här tillfället ändras.");
                     if (args.Bool("whole_series") && change.MovesTime)
                         throw new ArgumentException("Moving every occurrence is not supported; move one occurrence, or change the series in your calendar app.");
                     return new Proposal(string.Join("\n", lines), target.ETag ?? "");
@@ -524,10 +533,10 @@ public class PersonalTools(
                 {
                     var (account, target) = await FindEventAsync(args, ct);
                     var e = target.Occurrence.Event;
-                    var when = e.AllDay ? $"{e.Start:dddd yyyy-MM-dd}, all day" : $"{e.Start:dddd yyyy-MM-dd HH:mm}–{e.End:HH:mm}";
+                    var when = When(e.Start, e.End, e.AllDay);
                     var scope = !target.Occurrence.Recurring ? ""
-                        : args.Bool("whole_series") ? "\n\nRepeating event: every occurrence is deleted."
-                        : "\n\nRepeating event: only this occurrence is deleted; the rest stay.";
+                        : args.Bool("whole_series") ? "\n\nÅterkommande händelse: alla tillfällen tas bort."
+                        : "\n\nÅterkommande händelse: bara det här tillfället tas bort.";
                     return new Proposal($"{target.Calendar.Name} · {account.Label}\n{e.Title}\n{when}" +
                                         (e.Location is null ? "" : $"\n{e.Location}") + scope, target.ETag ?? "");
                 }
@@ -539,7 +548,7 @@ public class PersonalTools(
                     var state = (await home.StatesAsync(account, ct)).FirstOrDefault(s => s.EntityId == entity) ??
                                 throw new ArgumentException($"No device {entity}. Use home_states to find it.");
                     var data = args.Optional("data", 2000);
-                    return new Proposal($"{domain}.{service} → {state.Name} ({entity}, now {state.State})" +
+                    return new Proposal($"{domain}.{service} → {state.Name} ({entity}, nu {state.State})" +
                                         (data is null ? "" : $"\n{data}"), null);
                 }
             case "record_expense":
@@ -547,22 +556,22 @@ public class PersonalTools(
                     var e = ParseExpense(args);
                     return new Proposal($"{e.Date} · {e.Merchant} · {e.Amount:0.00} {e.Currency}" +
                                         (e.Category.Length > 0 ? $" · {e.Category}" : "") +
-                                        (e.Note.Length > 0 ? $"\n{e.Note}" : "") + "\nAdded to your expenses spreadsheet", null);
+                                        (e.Note.Length > 0 ? $"\n{e.Note}" : "") + "\nSparas i ditt kalkylark med utgifter", null);
                 }
             case "schedule_task":
                 {
                     var input = ScheduleInput(args);
                     AutomationService.Validate(input);
-                    return new Proposal($"{AutomationService.DescribeDays(input.Days)} at {input.Time} · {input.Name}\n" +
-                                        $"Runs in its own conversation and notifies you.\n\n{input.Prompt}", null);
+                    return new Proposal($"{AutomationService.SwedishDays(input.Days)} kl. {input.Time} · {input.Name}\n" +
+                                        $"Körs i en egen chatt och skickar en avisering.\n\n{input.Prompt}", null);
                 }
             case "watch_page":
                 {
                     var input = WatchInputOf(args);
                     AutomationService.Validate(input);
-                    return new Proposal($"{input.Url}\nWatching “{input.Find}”" +
-                                        (input.Below is { } below ? $", notify below {below:0.##}" : ", notify on change") +
-                                        $"\nChecked every {input.IntervalMinutes} minutes", null);
+                    return new Proposal($"{input.Url}\nBevakar ”{input.Find}”" +
+                                        (input.Below is { } below ? $", säger till under {below:0.##}" : ", säger till vid ändring") +
+                                        $"\nKontrolleras var {input.IntervalMinutes}:e minut", null);
                 }
             default:
                 return new Proposal(null, null);
@@ -828,7 +837,7 @@ public class PersonalTools(
         else
         {
             if (spotify is null || _spotify.Count == 0)
-                throw new ArgumentException("Name an artist, or connect Spotify under Settings › Accounts.");
+                throw new ArgumentException("Name an artist, or connect Spotify under Inställningar › Konton.");
             var taste = await spotify.TasteAsync(Pick(_spotify, args.Optional("account", 40), "Spotify account"), ct);
             artists = taste.Take(150).Select(a => a.Name).ToList();
             genres = SpotifyService.TopGenres(taste);

@@ -8,7 +8,7 @@ export function PairScreen() {
   const failedLink = new URLSearchParams(window.location.search).get('pairing') === 'failed';
   const [code, setCode] = useState('');
   const [error, setError] = useState(
-    failedLink ? 'That pairing link has expired or was already used. Create a new code.' : '',
+    failedLink ? 'Länken har gått ut eller är redan använd. Skapa en ny kod.' : '',
   );
   const [busy, setBusy] = useState(false);
 
@@ -27,10 +27,10 @@ export function PairScreen() {
   return (
     <main className="pair-screen">
       <Mark size={56} />
-      <h1>Pair this device</h1>
+      <h1>Koppla den här enheten</h1>
       <p>
-        On your computer, open Leona › Settings › Phone access and create a pairing code. Then enter
-        it here, or open the pairing link it shows.
+        Öppna Leona på datorn, gå till Inställningar › Mobilåtkomst och skapa en kod. Skriv den här,
+        eller öppna länken som visas.
       </p>
       <form
         onSubmit={(e) => {
@@ -38,7 +38,7 @@ export function PairScreen() {
           void pair();
         }}
       >
-        <label htmlFor="pair-code">Pairing code</label>
+        <label htmlFor="pair-code">Kod</label>
         <input
           id="pair-code"
           inputMode="numeric"
@@ -50,7 +50,7 @@ export function PairScreen() {
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
         />
         <button className="primary" disabled={busy || code.length !== 6}>
-          Pair
+          Koppla
         </button>
       </form>
       <ErrorAlert error={error} />

@@ -177,7 +177,7 @@ public sealed class DocumentIndex(ChatDb db, Embeddings embeddings)
     }
 }
 
-// Keeps the search index in step with the documents: the owner's folders (Settings › Folders), uploaded
+// Keeps the search index in step with the documents: the owner's folders (Inställningar › Mappar), uploaded
 // documents and project files. Runs every ten minutes, and soon after something is added.
 public sealed class DocumentIndexer(
     IServiceScopeFactory scopes,

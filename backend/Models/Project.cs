@@ -1,6 +1,6 @@
 namespace Harness.Models;
 
-// A group of chats with its own instructions and files, such as "Göra med Walle" or a house purchase.
+// A group of chats with its own instructions and files, such as "Göra med barnen" or a house purchase.
 public class Project : IProfileOwned
 {
     public int ProfileId { get; set; }

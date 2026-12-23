@@ -61,7 +61,7 @@ public static class AutomationEndpoints
         });
         push.MapPost("/test", async (NotificationService service, CurrentProfile profile, CancellationToken ct) =>
         {
-            await service.NotifyAsync(profile.Id!.Value, "Leona", "Notifications work on this device.", "/", ct);
+            await service.NotifyAsync(profile.Id!.Value, "Leona", "Aviseringarna fungerar på den här enheten.", "/", ct);
             return Results.NoContent();
         });
 

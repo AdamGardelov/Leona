@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { errorText, send, type Project } from '../api';
 import { describeSize, docBadge, documentTypes, uploadFile } from '../attachments';
 import { Icon } from '../icons';
+import { confirmAction } from './Confirm';
 import { Dialog } from './Dialog';
 import { ErrorAlert } from './ErrorAlert';
 import { Field } from './Field';
@@ -86,12 +87,14 @@ export function ProjectDialog({
     });
   }
 
-  function remove() {
+  async function remove() {
     if (
       !project ||
-      !window.confirm(
-        `Delete the project “${project.name}”? Its chats stay; its files are deleted.`,
-      )
+      !(await confirmAction({
+        title: 'Ta bort projektet?',
+        text: `Chattarna i ”${project.name}” finns kvar, men filerna tas bort.`,
+        action: 'Ta bort',
+      }))
     ) {
       return;
     }
@@ -102,7 +105,7 @@ export function ProjectDialog({
   }
 
   return (
-    <Dialog title={project ? project.name : 'New project'} open={open} onClose={onClose}>
+    <Dialog title={project ? project.name : 'Nytt projekt'} open={open} onClose={onClose}>
       <form
         id="project-form"
         className="settings-form"
@@ -111,19 +114,19 @@ export function ProjectDialog({
           save();
         }}
       >
-        <Field id="project-name" label="Name">
+        <Field id="project-name" label="Namn">
           <input
             id="project-name"
             maxLength={60}
             value={name}
-            placeholder="For example: Göra med Walle"
+            placeholder="Till exempel: Göra med barnen"
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
         <Field
           id="project-instructions"
-          label="Instructions"
-          hint="Every chat in the project follows these, for example who it is about and how answers should be."
+          label="Instruktioner"
+          hint="Alla chattar i projektet följer dem, till exempel vem det handlar om och hur svaren ska vara."
         >
           <textarea
             id="project-instructions"
@@ -137,10 +140,10 @@ export function ProjectDialog({
       </form>
       {project && (
         <section className="settings-section" aria-labelledby="project-files-heading">
-          <h3 id="project-files-heading">Files</h3>
+          <h3 id="project-files-heading">Filer</h3>
           <p className="hint">
-            Documents the project's chats can search: PDF, Word and text files. They stay on this
-            computer.
+            Dokument som projektets chattar kan söka i: PDF, Word och textfiler. De stannar på
+            datorn.
           </p>
           {project.files.length > 0 && (
             <ul className="settings-list">
@@ -152,8 +155,8 @@ export function ProjectDialog({
                   <button
                     type="button"
                     className="message-action"
-                    aria-label={`Remove ${file.name}`}
-                    title="Remove"
+                    aria-label={`Ta bort ${file.name}`}
+                    title="Ta bort"
                     disabled={busy}
                     onClick={() => removeFile(file.id)}
                   >
@@ -170,7 +173,7 @@ export function ProjectDialog({
             onClick={() => picker.current?.click()}
           >
             <Icon name="paperclip" size={15} />
-            {busy ? 'Working…' : 'Add files'}
+            {busy ? 'Arbetar …' : 'Lägg till filer'}
           </button>
           <input
             ref={picker}
@@ -189,15 +192,20 @@ export function ProjectDialog({
       <ErrorAlert error={error} />
       <div className="dialog-actions">
         {project && (
-          <button type="button" className="secondary danger-text" disabled={busy} onClick={remove}>
-            Delete project
+          <button
+            type="button"
+            className="secondary danger-text"
+            disabled={busy}
+            onClick={() => void remove()}
+          >
+            Ta bort projekt
           </button>
         )}
         <button type="button" className="secondary" onClick={onClose}>
-          Cancel
+          Avbryt
         </button>
         <button className="primary" form="project-form" disabled={busy || !name.trim()}>
-          {project ? 'Save' : 'Create project'}
+          {project ? 'Spara' : 'Skapa projekt'}
         </button>
       </div>
     </Dialog>

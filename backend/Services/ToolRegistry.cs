@@ -96,7 +96,21 @@ public partial class ToolRegistry(
         _ => "tool results"
     };
 
-    private string Exposure() => string.Join(", ", _untrusted);
+    // In Swedish, because the approval card shows it to the user.
+    private string Exposure() => string.Join(", ", _untrusted.Select(source => source switch
+    {
+        "web pages" => "webbsidor",
+        "files" => "filer",
+        "attached files" => "bifogade filer",
+        "command output" => "utdata från kommandon",
+        "saved memories" => "sparade minnen",
+        "event listings" => "evenemangslistor",
+        "documents" => "dokument",
+        "mail" => "mejl",
+        "calendars" => "kalendrar",
+        "tool results" or "earlier tool results" => "tidigare hämtat innehåll",
+        _ => source
+    }).Distinct());
 
     [GeneratedRegex(@"https?://[^\s<>""']+")]
     private static partial Regex LinkPattern();
@@ -298,7 +312,7 @@ public partial class ToolRegistry(
                     CommandRunner.Validate(command);
                     var (_, display) = WorkingDirectory(args);
                     return Task.FromResult(new Proposal(
-                        $"{display}\n$ {command}\nStops after {Timeout(args)} s.", null));
+                        $"{display}\n$ {command}\nStoppas efter {Timeout(args)} s", null));
                 }
             case "read_page":
                 {
@@ -306,8 +320,8 @@ public partial class ToolRegistry(
                     if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
                         throw new ArgumentException("Only absolute http and https addresses can be read.");
                     return Task.FromResult(new Proposal(
-                        $"{url}\n\nThis chat has read {Exposure()}, and this address came from neither you nor a search. " +
-                        "Opening it sends the address to that website.", null));
+                        $"{url}\n\nChatten har läst {Exposure()}, och adressen kommer varken från dig eller från en sökning. " +
+                        "Webbplatsen får se adressen om sidan öppnas.", null));
                 }
             case "save_skill":
                 {
@@ -316,13 +330,13 @@ public partial class ToolRegistry(
                     if (error.Length > 0)
                         throw new ArgumentException(error);
                     return Task.FromResult(new Proposal(
-                        $"{input.Name}\nWhen: {input.WhenToUse}\n\n{input.Steps}", null));
+                        $"{input.Name}\nNär: {input.WhenToUse}\n\n{input.Steps}", null));
                 }
             case "save_memory":
                 {
                     var text = args.Required("text", MemoryService.MaxLength);
                     return Task.FromResult(new Proposal(
-                        $"{text}\n\nKept for future chats. This chat has read {Exposure()}, so Leona checks first.", null));
+                        $"{text}\n\nSparas till kommande chattar. Chatten har läst {Exposure()}, så Leona frågar först.", null));
                 }
             default:
                 return Task.FromResult(new Proposal(null, null));
@@ -341,7 +355,7 @@ public partial class ToolRegistry(
             result = result with
             {
                 Content = result.Content + "\nOnly Leona's own workspace folder is available. Tell the user to add the folder they mean " +
-                          "under Settings › Folders on the computer itself (not from a phone), then ask again."
+                          "under Inställningar › Mappar on the computer itself (not from a phone), then ask again."
             };
         return result;
     }
@@ -410,16 +424,16 @@ public partial class ToolRegistry(
     {
         var toggle = name switch
         {
-            "search_web" or "read_page" => input.Web ? null : "Web",
+            "search_web" or "read_page" => input.Web ? null : "Webb",
             "list_files" or "search_files" or "read_file" or "read_document" or "create_file" or "edit_file" =>
-                input.Files ? null : "Files",
+                input.Files ? null : "Filer",
             "run_command" => input.Commands ? null : "Terminal",
-            _ when PersonalTools.Names.Contains(name) => input.Accounts ? null : "Personal",
+            _ when PersonalTools.Names.Contains(name) => input.Accounts ? null : "Personligt",
             _ => null
         };
         var text = new StringBuilder($"{name} is not available for this message");
         text.Append(toggle is null ? "." : $": the {toggle} toggle is off.");
-        if (input.Web && toggle != "Web")
+        if (input.Web && toggle != "Webb")
             text.Append(" Look it up with search_web and read_page instead.");
         if (toggle is not null)
             text.Append($" If that cannot answer it, tell the user to turn on {toggle}.");

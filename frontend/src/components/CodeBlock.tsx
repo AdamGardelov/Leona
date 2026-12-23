@@ -22,7 +22,7 @@ async function copyText(text: string) {
 
 export function CopyButton({
   text,
-  label = 'Copy message',
+  label = 'Kopiera meddelandet',
   showLabel = false,
 }: {
   text: string;
@@ -34,8 +34,8 @@ export function CopyButton({
     <button
       type="button"
       className={showLabel ? 'message-action copy-labelled' : 'message-action'}
-      aria-label={copied ? 'Copied' : label}
-      title={copied ? 'Copied' : 'Copy'}
+      aria-label={copied ? 'Kopierat' : label}
+      title={copied ? 'Kopierat' : 'Kopiera'}
       onClick={() => {
         void copyText(text).then(() => {
           setCopied(true);
@@ -44,7 +44,7 @@ export function CopyButton({
       }}
     >
       <Icon name={copied ? 'check' : 'copy'} size={15} />
-      {showLabel && <span>{copied ? 'Copied' : 'Copy'}</span>}
+      {showLabel && <span>{copied ? 'Kopierat' : 'Kopiera'}</span>}
     </button>
   );
 }
@@ -53,14 +53,14 @@ export function CopyButton({
 const draftLanguages = new Set(['draft', 'email', 'e-mail', 'mail', 'message', 'sms']);
 const fieldPattern = /^(to|till|cc|bcc|from|från|subject|ämne)\s*:\s*(.*)$/i;
 const fieldNames: Record<string, string> = {
-  to: 'To',
-  till: 'To',
+  to: 'Till',
+  till: 'Till',
   cc: 'Cc',
   bcc: 'Bcc',
-  from: 'From',
-  från: 'From',
-  subject: 'Subject',
-  ämne: 'Subject',
+  from: 'Från',
+  från: 'Från',
+  subject: 'Ämne',
+  ämne: 'Ämne',
 };
 
 // Leading "To:" and "Subject:" lines become fields; the rest is the message.
@@ -83,15 +83,15 @@ function parseDraft(text: string) {
 
 export function DraftCard({ text, title }: { text: string; title?: string }) {
   const { fields, body } = parseDraft(text);
-  const email = fields.some((f) => f.name === 'To' || f.name === 'Subject');
+  const email = fields.some((f) => f.name === 'Till' || f.name === 'Ämne');
   return (
     <figure className="draft-card">
       <figcaption className="block-head">
         <span className="block-label">
           <Icon name={email ? 'mail' : 'pencil'} size={14} />
-          {title ?? (email ? 'Email draft' : 'Draft')}
+          {title ?? (email ? 'Mejlutkast' : 'Utkast')}
         </span>
-        <CopyButton text={body} label="Copy the text" showLabel />
+        <CopyButton text={body} label="Kopiera texten" showLabel />
       </figcaption>
       {fields.length > 0 && (
         <dl className="draft-fields">
@@ -120,10 +120,10 @@ export function MailStepCard({ step }: { step: ToolStep }) {
   ) {
     return null;
   }
-  const text = [`To: ${to}`, typeof cc === 'string' && cc ? `Cc: ${cc}` : '', `Subject: ${subject}`]
+  const text = [`Till: ${to}`, typeof cc === 'string' && cc ? `Cc: ${cc}` : '', `Ämne: ${subject}`]
     .filter(Boolean)
     .join('\n');
-  return <DraftCard text={`${text}\n\n${body}`} title="Sent email" />;
+  return <DraftCard text={`${text}\n\n${body}`} title="Skickat mejl" />;
 }
 
 // A job from the job radar, written by the model as "Key: value" lines in a job block.
@@ -216,13 +216,13 @@ function JobCard({ text }: { text: string }) {
   const job = parseFields(text, jobKeys);
   return (
     <FieldCard
-      title={job.role ?? 'Job'}
+      title={job.role ?? 'Jobb'}
       subtitle={job.company}
       tags={[job.place, job.level]}
       why={job.why}
       status={job.status}
       link={firstLink(job.link)}
-      linkLabel="Open the ad"
+      linkLabel="Öppna annonsen"
     />
   );
 }
@@ -349,7 +349,7 @@ function ActivityCard({ text }: { text: string }) {
           <div className="outing-photo">{photo}</div>
         ))}
       {item.label && <p className="outing-label">{item.label}</p>}
-      <h4 className="outing-title">{item.title ?? 'Suggestion'}</h4>
+      <h4 className="outing-title">{item.title ?? 'Förslag'}</h4>
       {facts && <p className="outing-facts">{facts}</p>}
       {item.why && <p className="outing-why">{item.why}</p>}
       {(tags.length > 0 || link) && (
@@ -385,7 +385,7 @@ export function CodeBlock({ lang, code }: { lang: string; code: string }) {
     <figure className="code-block">
       <figcaption className="block-head">
         <span className="block-label">{languageName(lang)}</span>
-        <CopyButton text={code} label="Copy code" showLabel />
+        <CopyButton text={code} label="Kopiera koden" showLabel />
       </figcaption>
       <pre>
         <code>{highlight(code, lang)}</code>

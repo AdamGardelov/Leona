@@ -15,7 +15,7 @@ const icons = {
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
   panelLeft: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM9 4v16',
   panelRight: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM15 4v16',
-  more: 'M12 5.5v.01M12 12v.01M12 18.5v.01',
+  more: 'M5 11.5v1M12 11.5v1M19 11.5v1',
   pin: 'M9 4h6M10 4v5l-3 4h10l-3-4V4M12 13v7',
   archive: 'M3 5h18v4H3ZM5 9v10h14V9M10 13h4',
   restore: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5',
@@ -24,6 +24,7 @@ const icons = {
   pencil: 'M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4',
   copy: 'M9 9h10v11H9ZM5 15V4h11',
   regenerate: 'M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4',
+  chat: 'M20 11.5a8 8 0 0 1-11.6 7.1L4 20l1.4-4.4A8 8 0 1 1 20 11.5Z',
   check: 'm5 12 5 5 9-10',
   close: 'M6 6l12 12M18 6 6 18',
   alert: 'M12 8v5M12 16.5v.01M12 3l9.5 17h-19Z',
@@ -100,7 +101,7 @@ export function PanelToggle({
   open: boolean;
   onToggle: () => void;
 }) {
-  const label = `${open ? 'Hide' : 'Show'} ${side === 'left' ? 'conversations' : 'activity'}`;
+  const label = `${open ? 'Dölj' : 'Visa'} ${side === 'left' ? 'chattar' : 'aktivitet'}`;
   return (
     <button
       className={`panel-toggle ${side}`}

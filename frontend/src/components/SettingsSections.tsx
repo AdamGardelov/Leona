@@ -10,6 +10,7 @@ import {
 import { Icon } from '../icons';
 import { useSection } from '../useSection';
 import { CopyButton } from './CodeBlock';
+import { confirmAction } from './Confirm';
 import { ErrorAlert } from './ErrorAlert';
 
 type JobEmployer = { id: string; name: string; url: string; system: string };
@@ -24,12 +25,12 @@ const systemNames: Record<string, string> = {
   smartrecruiters: 'SmartRecruiters',
   varbi: 'Varbi',
   workday: 'Workday',
-  name: 'By name, in Platsbanken',
+  name: 'På namn, i Platsbanken',
 };
 
 function RemoveButton({
   label,
-  title = 'Remove',
+  title = 'Ta bort',
   onClick,
 }: {
   label: string;
@@ -118,13 +119,12 @@ export function JobRadarSection({ open }: { open: boolean }) {
 
   return (
     <section className="settings-section" aria-labelledby="jobs-heading">
-      <h3 id="jobs-heading">Job radar</h3>
+      <h3 id="jobs-heading">Jobbradar</h3>
       <p className="hint">
-        Employers whose own career pages the job radar reads, next to Platsbanken. Paste the address
-        of a career page: Teamtailor, Lever, Greenhouse, Ashby, Workable, Recruitee,
-        SmartRecruiters, Varbi and Workday are recognised, also on the company's own domain. Other
-        pages, or just a company name, are watched by name: in Platsbanken and in recruiters' ads
-        that name them.
+        Arbetsgivare vars egna karriärsidor jobbradarn läser, utöver Platsbanken. Klistra in
+        adressen till en karriärsida: Teamtailor, Lever, Greenhouse, Ashby, Workable, Recruitee,
+        SmartRecruiters, Varbi och Workday känns igen, även på företagets egen domän. Andra sidor,
+        eller bara ett företagsnamn, bevakas på namn: i Platsbanken och i annonser från rekryterare.
       </p>
       {employers.length > 0 && (
         <ul className="settings-list">
@@ -133,7 +133,7 @@ export function JobRadarSection({ open }: { open: boolean }) {
               <span className="list-name">{employer.name}</span>
               <span className="list-path">{systemNames[employer.system] ?? employer.system}</span>
               <RemoveButton
-                label={`Stop watching ${employer.name}`}
+                label={`Sluta bevaka ${employer.name}`}
                 onClick={() => void run(() => send(`/jobs/employers/${employer.id}`, 'DELETE'))}
               />
             </li>
@@ -142,12 +142,12 @@ export function JobRadarSection({ open }: { open: boolean }) {
       )}
       <InlineAdd
         id="job-employer"
-        label="Career page address or company name"
-        placeholder="Career page address or company name"
+        label="Karriärsidans adress eller företagets namn"
+        placeholder="Karriärsidans adress eller företagets namn"
         value={url}
         onChange={setUrl}
         onAdd={() => void add()}
-        button={adding ? 'Checking…' : 'Add employer'}
+        button={adding ? 'Kollar …' : 'Lägg till'}
         address
         disabled={adding}
       />
@@ -186,8 +186,14 @@ export function SiriSection({ open }: { open: boolean }) {
     });
   }
 
-  function remove(key: SiriKey) {
-    if (!window.confirm('Remove this Siri key? The shortcut that uses it stops working.')) {
+  async function remove(key: SiriKey) {
+    if (
+      !(await confirmAction({
+        title: 'Ta bort Siri-nyckeln?',
+        text: 'Kortkommandot som använder den slutar fungera.',
+        action: 'Ta bort',
+      }))
+    ) {
       return;
     }
     void run(() => send(`/siri/keys/${key.id}`, 'DELETE'));
@@ -197,17 +203,21 @@ export function SiriSection({ open }: { open: boolean }) {
     <section className="settings-section" aria-labelledby="siri-heading">
       <h3 id="siri-heading">Siri</h3>
       <p className="hint">
-        Say “Hey Siri, Leonafråga” and the answer is read aloud. A shortcut on the iPhone sends the
-        question with a Siri key, which can only ask questions. The phone needs Tailscale switched
-        on.
+        Säg ”Hej Siri, Leonafråga” så läses svaret upp. Ett kortkommando i iPhone skickar frågan med
+        en Siri-nyckel, som bara kan ställa frågor. Tailscale måste vara på i telefonen.
       </p>
       {keys.length > 0 && (
         <ul className="settings-list">
           {keys.map((key) => (
             <li key={key.id}>
               <span className="mono list-name">{key.name}</span>
-              <span className="list-path">Made {new Date(key.createdAt).toLocaleDateString()}</span>
-              <RemoveButton label={`Remove the Siri key ${key.name}`} onClick={() => remove(key)} />
+              <span className="list-path">
+                Skapad {new Date(key.createdAt).toLocaleDateString('sv-SE')}
+              </span>
+              <RemoveButton
+                label={`Ta bort Siri-nyckeln ${key.name}`}
+                onClick={() => void remove(key)}
+              />
             </li>
           ))}
         </ul>
@@ -215,53 +225,53 @@ export function SiriSection({ open }: { open: boolean }) {
       {created ? (
         <div className="siri-setup">
           <p>
-            <b>Your Siri key.</b> It is shown only now; copy it into the shortcut.
+            <b>Din Siri-nyckel.</b> Den visas bara nu; kopiera den till kortkommandot.
           </p>
           <div className="siri-value">
             <code>{created}</code>
-            <CopyButton text={created} label="Copy the Siri key" showLabel />
+            <CopyButton text={created} label="Kopiera Siri-nyckeln" showLabel />
           </div>
           {url ? (
             <div className="siri-value">
               <code>{url}</code>
-              <CopyButton text={url} label="Copy the address" showLabel />
+              <CopyButton text={url} label="Kopiera adressen" showLabel />
             </div>
           ) : (
             <p className="hint">
-              Set up Tailscale Serve first; the shortcut needs its https address.
+              Konfigurera Tailscale Serve först; kortkommandot behöver dess https-adress.
             </p>
           )}
           <ol className="siri-steps">
             <li>
-              Open <b>Kortkommandon</b> on the iPhone, tap <b>+</b> and name the shortcut{' '}
-              <b>Leonafråga</b>. Avoid names such as “Fråga Leona”: Siri takes “Fråga …” as sending
-              a message.
+              Öppna <b>Kortkommandon</b> i iPhone, tryck på <b>+</b> och döp kortkommandot till{' '}
+              <b>Leonafråga</b>. Undvik namn som ”Fråga Leona”: Siri tolkar ”Fråga …” som att skicka
+              ett meddelande.
             </li>
             <li>
-              Add <b>Diktera text</b>. Set the language to Swedish.
+              Lägg till <b>Diktera text</b> och välj svenska.
             </li>
             <li>
-              Add <b>Hämta innehållet i URL</b> with the address above. Open <b>Visa mer</b>: method{' '}
-              <b>POST</b>; under <b>Rubriker</b> add <code>Authorization</code> with the value{' '}
-              <code>Bearer</code>, a space and the key; under <b>Begärans innehåll</b> choose{' '}
-              <b>JSON</b> and add the field <code>text</code> with <b>Dikterad text</b>.
+              Lägg till <b>Hämta innehållet i URL</b> med adressen ovan. Öppna <b>Visa mer</b>:
+              metod <b>POST</b>; under <b>Rubriker</b> lägg till <code>Authorization</code> med
+              värdet <code>Bearer</code>, ett mellanslag och nyckeln; under <b>Begärans innehåll</b>{' '}
+              välj <b>JSON</b> och lägg till fältet <code>text</code> med <b>Dikterad text</b>.
             </li>
             <li>
-              Add <b>Läs upp text</b> with <b>Innehållet i URL</b>.
+              Lägg till <b>Läs upp text</b> med <b>Innehållet i URL</b>.
             </li>
             <li>
-              Say <b>“Hej Siri, Leonafråga”</b> and ask your question. You can also put the shortcut
-              on the Action button or on Back Tap (Tryck på baksidan).
+              Säg <b>”Hej Siri, Leonafråga”</b> och ställ din fråga. Du kan också lägga
+              kortkommandot på åtgärdsknappen eller på Tryck på baksidan.
             </li>
           </ol>
           <p className="hint">
-            A follow-up within 15 minutes continues the same chat. Answers that need more than about
-            45 seconds, or your approval, arrive as a notification.
+            En följdfråga inom 15 minuter fortsätter i samma chatt. Svar som tar mer än ungefär 45
+            sekunder, eller behöver ditt godkännande, kommer som en avisering.
           </p>
         </div>
       ) : (
         <button type="button" className="secondary" onClick={create}>
-          Create a Siri key
+          Skapa en Siri-nyckel
         </button>
       )}
       <ErrorAlert error={error} />
@@ -286,10 +296,10 @@ export function TrustedSitesSection({ open }: { open: boolean }) {
 
   return (
     <section className="settings-section" aria-labelledby="sites-heading">
-      <h3 id="sites-heading">Trusted sites</h3>
+      <h3 id="sites-heading">Betrodda webbplatser</h3>
       <p className="hint">
-        Leona opens pages on these sites without asking, also in scheduled tasks. Subdomains are
-        included. Commands, changes and sending still ask every time.
+        Leona öppnar sidor på de här webbplatserna utan att fråga, även i schemalagda uppgifter.
+        Underdomäner ingår. Kommandon, ändringar och det som skickas frågar den alltid om.
       </p>
       {sites.length > 0 && (
         <ul className="settings-list">
@@ -297,7 +307,7 @@ export function TrustedSitesSection({ open }: { open: boolean }) {
             <li key={site.id}>
               <span className="mono list-name">{site.host}</span>
               <RemoveButton
-                label={`Stop trusting ${site.host}`}
+                label={`Sluta lita på ${site.host}`}
                 onClick={() => void run(() => send(`/trusted-sites/${site.id}`, 'DELETE'))}
               />
             </li>
@@ -306,12 +316,12 @@ export function TrustedSitesSection({ open }: { open: boolean }) {
       )}
       <InlineAdd
         id="trusted-site"
-        label="Website"
+        label="Webbplats"
         placeholder="liseberg.se"
         value={address}
         onChange={setAddress}
         onAdd={() => void add()}
-        button="Add site"
+        button="Lägg till"
         address
       />
       <ErrorAlert error={error} />
@@ -339,16 +349,16 @@ export function FoldersSection({ open, local }: { open: boolean; local: boolean 
 
   return (
     <section className="settings-section" aria-labelledby="folders-heading">
-      <h3 id="folders-heading">Folders</h3>
+      <h3 id="folders-heading">Mappar</h3>
       <p className="hint">
-        File tools and commands work in these folders. Hidden files such as .env and .git are never
-        read.
+        Filverktyg och kommandon arbetar i de här mapparna. Dolda filer som .env och .git läses
+        aldrig.
         {!local &&
-          ' Add or remove folders on the computer itself, so a lost phone cannot open your files.'}
+          ' Mappar läggs till och tas bort på själva datorn, så att en borttappad telefon inte kan öppna dina filer.'}
       </p>
       <ul className="settings-list">
         <li>
-          <span className="mono list-name">workspace</span>
+          <span className="mono list-name">arbetsmapp</span>
           <span className="list-path">{workspace}</span>
         </li>
         {folders.map((folder) => (
@@ -357,7 +367,7 @@ export function FoldersSection({ open, local }: { open: boolean; local: boolean 
             <span className="list-path">{folder.path}</span>
             {local && (
               <RemoveButton
-                label={`Remove folder ${folder.name}`}
+                label={`Ta bort mappen ${folder.name}`}
                 onClick={() => void run(() => send(`/folders/${folder.id}`, 'DELETE'))}
               />
             )}
@@ -367,12 +377,12 @@ export function FoldersSection({ open, local }: { open: boolean; local: boolean 
       {local && (
         <InlineAdd
           id="folder-path"
-          label="Folder path"
-          placeholder="/home/you/projects/app"
+          label="Mappens sökväg"
+          placeholder="/home/du/projekt/app"
           value={path}
           onChange={setPath}
           onAdd={() => void add()}
-          button="Add folder"
+          button="Lägg till"
         />
       )}
       <ErrorAlert error={error} />
@@ -391,16 +401,16 @@ export function MemorySection({ open }: { open: boolean }) {
   const visible = memories.filter((m) => m.text.toLowerCase().includes(filter));
   return (
     <section className="settings-section" aria-labelledby="memory-heading">
-      <h3 id="memory-heading">Memory ({memories.length})</h3>
+      <h3 id="memory-heading">Minnen ({memories.length})</h3>
       {memories.length > 0 && (
         <>
           <label htmlFor="memory-filter" className="visually-hidden">
-            Filter memories
+            Filtrera minnen
           </label>
           <input
             id="memory-filter"
             className="filter-input"
-            placeholder="Filter memories"
+            placeholder="Filtrera minnen"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -411,10 +421,12 @@ export function MemorySection({ open }: { open: boolean }) {
           {visible.map((memory) => (
             <li key={memory.id}>
               <span className="list-text">{memory.text}</span>
-              <span className="list-path">{new Date(memory.createdAt).toLocaleDateString()}</span>
+              <span className="list-path">
+                {new Date(memory.createdAt).toLocaleDateString('sv-SE')}
+              </span>
               <RemoveButton
-                label={`Forget: ${memory.text}`}
-                title="Forget"
+                label={`Glöm: ${memory.text}`}
+                title="Glöm"
                 onClick={() => void run(() => send(`/memories/${memory.id}`, 'DELETE'))}
               />
             </li>
@@ -422,9 +434,7 @@ export function MemorySection({ open }: { open: boolean }) {
         </ul>
       ) : (
         <p className="hint">
-          {memories.length
-            ? 'No memories match.'
-            : 'Nothing saved yet. Ask Leona to remember something.'}
+          {memories.length ? 'Inga minnen matchar.' : 'Inget sparat än. Be Leona komma ihåg något.'}
         </p>
       )}
       <ErrorAlert error={error} />
@@ -442,22 +452,21 @@ export function DocumentsSection({ open }: { open: boolean }) {
 
   return (
     <section className="settings-section" aria-labelledby="documents-heading">
-      <h3 id="documents-heading">Documents</h3>
+      <h3 id="documents-heading">Dokument</h3>
       <p className="hint">
-        Leona searches your documents by meaning: PDF, Word and text files in your folders (above),
-        documents you have attached and project files. New and changed files are read within ten
-        minutes.
+        Leona söker i dina dokument efter innebörd: PDF, Word och textfiler i dina mappar, dokument
+        du har bifogat och projektfiler. Nya och ändrade filer läses inom tio minuter.
       </p>
       {status && !status.installed && (
         <p className="hint">
-          Install the search model once with <code>ollama pull {status.model}</code>.
+          Installera sökmodellen en gång med <code>ollama pull {status.model}</code>.
         </p>
       )}
       {status?.installed && (
         <p className="document-status">
           {status.working
-            ? 'Reading documents…'
-            : `${status.documents} ${status.documents === 1 ? 'document' : 'documents'}, ${status.passages} ${status.passages === 1 ? 'passage' : 'passages'} searchable`}
+            ? 'Läser dokument …'
+            : `${status.documents} dokument, ${status.passages} textstycken sökbara`}
         </p>
       )}
       {status && status.failed.length > 0 && (
@@ -476,7 +485,7 @@ export function DocumentsSection({ open }: { open: boolean }) {
         disabled={!status?.installed}
         onClick={() => void run(() => send('/documents/reindex', 'POST'))}
       >
-        Check for new documents
+        Leta efter nya dokument
       </button>
       <ErrorAlert error={error} />
     </section>

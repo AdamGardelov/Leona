@@ -6,9 +6,9 @@ import { clock } from '../format';
 type Action = 'delete' | 'archive' | 'mark_read';
 
 const doneLabels: Record<Action, string> = {
-  delete: 'Moved to trash',
-  archive: 'Archived',
-  mark_read: 'Marked read',
+  delete: 'I papperskorgen',
+  archive: 'Arkiverat',
+  mark_read: 'Läst',
 };
 
 // E-mails already moved from a list, so the list still shows it after a reload. Ids stop working once a
@@ -36,7 +36,7 @@ function shortDate(value: string) {
   }
   return date.toDateString() === new Date().toDateString()
     ? clock(date)
-    : date.toLocaleDateString([], { day: 'numeric', month: 'short' });
+    : date.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
 }
 
 // The result of a mail search as a list to tick. The buttons act directly in the mailbox: pressing one
@@ -98,7 +98,7 @@ export function MailList({ items }: { items: MailItem[] }) {
       <figcaption className="block-head">
         <span className="block-label">
           <Icon name="mail" size={14} />
-          {items.length === 1 ? '1 e-mail' : `${items.length} e-mails`}
+          {`${items.length} mejl`}
         </span>
         <span className="mail-list-tools">
           {newsletters.length > 0 && (
@@ -107,7 +107,7 @@ export function MailList({ items }: { items: MailItem[] }) {
               className="link-button"
               onClick={() => setSelected(new Set(newsletters.map((i) => i.id)))}
             >
-              Select newsletters
+              Markera nyhetsbrev
             </button>
           )}
           {open.length > 0 && (
@@ -116,7 +116,7 @@ export function MailList({ items }: { items: MailItem[] }) {
               className="link-button"
               onClick={() => setSelected(allSelected ? new Set() : new Set(open.map((i) => i.id)))}
             >
-              {allSelected ? 'Clear' : 'Select all'}
+              {allSelected ? 'Avmarkera' : 'Markera alla'}
             </button>
           )}
         </span>
@@ -136,17 +136,17 @@ export function MailList({ items }: { items: MailItem[] }) {
                 />
                 <span className="mail-row">
                   <span className="mail-from">
-                    {unread && <span className="mail-unread" aria-label="Unread" />}
+                    {unread && <span className="mail-unread" aria-label="Oläst" />}
                     {senderName(item.from)}
                   </span>
                   <span className="mail-date">{shortDate(item.date)}</span>
-                  <span className="mail-subject">{item.subject || '(no subject)'}</span>
+                  <span className="mail-subject">{item.subject || '(inget ämne)'}</span>
                   {(moved || item.newsletter) && (
                     <span className="mail-tags">
                       {moved ? (
                         <span className="mail-tag">{moved}</span>
                       ) : (
-                        <span className="mail-tag">Newsletter</span>
+                        <span className="mail-tag">Nyhetsbrev</span>
                       )}
                     </span>
                   )}
@@ -158,14 +158,14 @@ export function MailList({ items }: { items: MailItem[] }) {
       </ul>
       {selected.size > 0 && (
         <div className="mail-actions">
-          <span>{selected.size} selected</span>
+          <span>{selected.size} markerade</span>
           <button
             type="button"
             className="secondary small"
             disabled={busy}
             onClick={() => void act('mark_read')}
           >
-            Mark read
+            Markera som läst
           </button>
           <button
             type="button"
@@ -173,7 +173,7 @@ export function MailList({ items }: { items: MailItem[] }) {
             disabled={busy}
             onClick={() => void act('archive')}
           >
-            Archive
+            Arkivera
           </button>
           <button
             type="button"
@@ -182,7 +182,7 @@ export function MailList({ items }: { items: MailItem[] }) {
             onClick={() => void act('delete')}
           >
             <Icon name="trash" size={14} />
-            Move to trash
+            Lägg i papperskorgen
           </button>
         </div>
       )}

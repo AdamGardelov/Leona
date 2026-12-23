@@ -84,8 +84,8 @@ public static partial class AskEndpoints
                 return Results.Text(SpokenText.From(await ConversationService.LatestReplyAsync(db, conversationId, ct)));
             if (status == RunStatus.AwaitingApproval)
             {
-                await notifications.NotifyAsync(profileId, "Leona needs your approval",
-                    "Open Leona to approve or decline.", link, ct);
+                await notifications.NotifyAsync(profileId, "Leona behöver ditt godkännande",
+                    "Öppna Leona för att godkänna eller neka.", link, ct);
                 return Results.Text(Say("Det behöver ditt godkännande. Jag har skickat en notis, öppna Leona för att godkänna.",
                     "That needs your approval. I sent a notification; open Leona to approve it."));
             }
@@ -143,7 +143,7 @@ public static partial class AskEndpoints
 
             var answer = status == RunStatus.Completed ? SpokenText.From(await ConversationService.LatestReplyAsync(db, conversationId, default)) : "";
             await notifications.NotifyAsync(profileId, "Leona",
-                answer.Length > 0 ? ContextBudget.Excerpt(answer, 300) : "Open the chat for details.", link, default);
+                answer.Length > 0 ? ContextBudget.Excerpt(answer, 300) : "Öppna chatten för att se svaret.", link, default);
             return;
         }
     }

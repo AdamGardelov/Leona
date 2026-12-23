@@ -164,8 +164,8 @@ with tempfile.TemporaryDirectory(prefix='leona-lifecycle-') as temp:
         check(request('/tasks/'+str(needs['id'])+'/run','POST')[0]==202 and eventually(lambda: task_view(needs)['runStatus']=='awaiting_approval') and task_view(task)['runStatus'] is None,'the task list shows which tasks have a run going')
         waiting_run=request('/conversations/'+str(task_view(needs)['conversationId'])+'/runs')[1][0]
         # Projects: chats start in one, keep files, can leave it; deleting a project keeps its chats.
-        status,proj=request('/projects','POST',{'name':'Walle','instructions':'Walle är ett år.'})
-        check(status==200 and proj['name']=='Walle' and request('/projects','POST',{'name':''})[0]==400,'projects are created and need a name')
+        status,proj=request('/projects','POST',{'name':'Barnen','instructions':'Barnet är ett år.'})
+        check(status==200 and proj['name']=='Barnen' and request('/projects','POST',{'name':''})[0]==400,'projects are created and need a name')
         status,in_project=request('/conversations','POST',{'projectId':proj['id']})
         check(status==200 and in_project['projectId']==proj['id'] and request('/conversations','POST',{'projectId':99999})[0]==404,'a chat can start in a project')
         status,lease=upload('lease.txt',b'Hyran ar 9450 kr.\n')

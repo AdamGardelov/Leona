@@ -222,7 +222,16 @@ if (dist is not null)
 {
     var files = new PhysicalFileProvider(dist);
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = files,
+        // Built files have their content in the name and never change. Everything else is checked each time,
+        // or a browser could keep showing the version from before an update.
+        OnPrepareResponse = file => file.Context.Response.Headers.CacheControl =
+            file.Context.Request.Path.StartsWithSegments("/assets")
+                ? "public, max-age=31536000, immutable"
+                : "no-cache"
+    });
 }
 
 app.MapModelEndpoints();

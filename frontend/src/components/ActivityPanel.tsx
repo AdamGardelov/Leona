@@ -24,20 +24,20 @@ export function ActivityPanel({
   const nearLimit = usage !== null && usage.window > 0 && used >= usage.window * 0.85;
   const last = timeline.length - 1;
   return (
-    <section id="activity-panel" className="activity" aria-label="Activity">
+    <section id="activity-panel" className="activity" aria-label="Aktivitet">
       <div className="activity-head">
-        <h2 className="label">Activity</h2>
+        <h2 className="label">Aktivitet</h2>
         <PanelToggle side="right" open onToggle={onTogglePanel} />
       </div>
       {usage && usage.window > 0 && (
         <div className={nearLimit ? 'card usage near-limit' : 'card usage'} role="status">
           <div className="usage-row">
-            <strong>Context</strong>
+            <strong>Minne i chatten</strong>
             <span className="mono">
               {usage.prompt !== undefined
-                ? usage.prompt.toLocaleString()
-                : `≈${usage.estimate?.toLocaleString()}`}{' '}
-              / {usage.window.toLocaleString()}
+                ? usage.prompt.toLocaleString('sv-SE')
+                : `≈${usage.estimate?.toLocaleString('sv-SE')}`}{' '}
+              / {usage.window.toLocaleString('sv-SE')}
             </span>
           </div>
           <div className="meter" aria-hidden="true">
@@ -45,18 +45,18 @@ export function ActivityPanel({
           </div>
           <p>
             {usage.prompt !== undefined
-              ? 'Measured prompt tokens from Ollama.'
-              : 'Estimated. Measured count arrives after this step.'}
+              ? 'Så mycket av chatten läste modellen, i tokens.'
+              : 'Uppskattat. Det uppmätta värdet kommer efter steget.'}
           </p>
-          {nearLimit && <p>Near the context limit. Older context may be shortened.</p>}
+          {nearLimit && <p>Nära gränsen. Äldre delar av chatten kan kortas.</p>}
           {usage.outputTokens !== undefined && usage.outputTokens > 0 && (
             <div className="usage-stats">
               <span>
-                <strong>{usage.outputTokens.toLocaleString()}</strong> output tokens
+                <strong>{usage.outputTokens.toLocaleString('sv-SE')}</strong> tokens i svaret
               </span>
               {usage.tokensPerSecond !== undefined && (
                 <span>
-                  <strong>{usage.tokensPerSecond.toFixed(1)}</strong> tok/s
+                  <strong>{usage.tokensPerSecond.toFixed(1).replace('.', ',')}</strong> per sekund
                 </span>
               )}
             </div>
@@ -65,7 +65,7 @@ export function ActivityPanel({
       )}
       {timeline.length ? (
         <div>
-          <h3>Timeline</h3>
+          <h3>Steg</h3>
           <ol className="timeline">
             {timeline.map((item, i) => {
               const current =
@@ -81,19 +81,19 @@ export function ActivityPanel({
           </ol>
         </div>
       ) : (
-        <div className="empty">Activity will appear here when you send a message.</div>
+        <div className="empty">Här syns vad Leona gör när du skickar ett meddelande.</div>
       )}
       {canInspect && (
         <button className="inspect-button" onClick={onInspect}>
           <Icon name="inspect" />
-          Inspect run
+          Visa hur svaret kom till
         </button>
       )}
       <div className="tools">
-        <h3>{supportsTools ? 'Tools available' : 'Chat-only model'}</h3>
-        <p>Web: search and page reading.</p>
-        <p>Files: search, read documents, create and edit. Changes need your approval.</p>
-        <p>Terminal: commands run only after you approve each one.</p>
+        <h3>{supportsTools ? 'Verktyg' : 'Modellen kan bara chatta'}</h3>
+        <p>Webb: söker och läser sidor.</p>
+        <p>Filer: söker, läser, skapar och ändrar. Ändringar godkänner du först.</p>
+        <p>Terminal: varje kommando godkänner du först.</p>
       </div>
     </section>
   );

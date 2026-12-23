@@ -72,7 +72,7 @@ public sealed class SpotifyService(AccountService accounts, IHttpClientFactory c
         var body = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException(
-                $"Spotify refused the login ({(int)response.StatusCode}). Connect Spotify again under Settings › Accounts.");
+                $"Spotify refused the login ({(int)response.StatusCode}). Connect Spotify again under Inställningar › Konton.");
         using var json = JsonDocument.Parse(body);
         var root = json.RootElement;
         return new Tokens(root.GetProperty("access_token").GetString()!,

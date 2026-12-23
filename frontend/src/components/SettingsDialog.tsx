@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, send, type Profile, type Settings, errorText } from '../api';
+import { modelLabel, modelOption } from '../models';
 import { Dialog } from './Dialog';
 import { Field } from './Field';
 import {
@@ -19,11 +20,11 @@ import { ErrorAlert } from './ErrorAlert';
 type NumberKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 
 const keepAliveOptions = [
-  { value: '0', label: 'Unload right after each answer' },
-  { value: '5m', label: '5 minutes' },
-  { value: '30m', label: '30 minutes' },
-  { value: '2h', label: '2 hours' },
-  { value: '-1', label: 'Until Ollama stops' },
+  { value: '0', label: 'Ta bort direkt efter varje svar' },
+  { value: '5m', label: '5 minuter' },
+  { value: '30m', label: '30 minuter' },
+  { value: '2h', label: '2 timmar' },
+  { value: '-1', label: 'Tills Ollama stängs' },
 ];
 
 export function SettingsDialog({
@@ -91,7 +92,7 @@ export function SettingsDialog({
   }
 
   return (
-    <Dialog title="Settings" open={open} onClose={onClose}>
+    <Dialog title="Inställningar" open={open} onClose={onClose}>
       {settings ? (
         <>
           <form
@@ -104,8 +105,8 @@ export function SettingsDialog({
           >
             <Field
               id="custom-instructions"
-              label="Custom instructions"
-              hint="Added to every conversation, for example how you want answers written."
+              label="Egna instruktioner"
+              hint="Följer med i varje chatt, till exempel hur du vill ha svaren skrivna."
             >
               <textarea
                 id="custom-instructions"
@@ -119,11 +120,11 @@ export function SettingsDialog({
             {owner && (
               <>
                 <fieldset>
-                  <legend>Model</legend>
+                  <legend>Modell</legend>
                   <Field
                     id="default-model"
-                    label="Default model"
-                    hint="Used in chats on every device and by scheduled tasks without a model of their own. Changing it switches every device over."
+                    label="Standardmodell"
+                    hint="Används i nya chattar på alla enheter och av schemalagda uppgifter utan egen modell. Byter du här byter alla enheter."
                   >
                     <select
                       id="default-model"
@@ -132,27 +133,29 @@ export function SettingsDialog({
                       onChange={(e) => update('defaultModel', e.target.value)}
                     >
                       <option value="">
-                        Newest installed{models?.[0] ? ` (${models[0]})` : ''}
+                        Senast installerade{models?.[0] ? ` (${modelLabel(models[0])})` : ''}
                       </option>
                       {settings.defaultModel && !(models ?? []).includes(settings.defaultModel) && (
                         <option value={settings.defaultModel}>
-                          {settings.defaultModel}
-                          {models ? ' (not installed)' : ''}
+                          {modelOption(settings.defaultModel)}
+                          {models ? ' (inte installerad)' : ''}
                         </option>
                       )}
                       {(models ?? []).map((name) => (
-                        <option key={name}>{name}</option>
+                        <option key={name} value={name}>
+                          {modelOption(name)}
+                        </option>
                       ))}
                     </select>
                   </Field>
                   <div className="field-grid">
                     <Field
                       id="context-window"
-                      label="Context window (tokens)"
+                      label="Minne i chatten (tokens)"
                       hint={
                         modelContext
-                          ? `This model supports up to ${modelContext.toLocaleString()}. Larger windows use more memory.`
-                          : 'Larger windows use more memory.'
+                          ? `Modellen klarar upp till ${modelContext.toLocaleString('sv-SE')}. Mer tar mer av datorns minne.`
+                          : 'Mer tar mer av datorns minne.'
                       }
                     >
                       <input
@@ -166,7 +169,7 @@ export function SettingsDialog({
                         onChange={(e) => number('contextWindow', e.target.value)}
                       />
                     </Field>
-                    <Field id="keep-alive" label="Keep model loaded">
+                    <Field id="keep-alive" label="Håll modellen redo">
                       <select
                         id="keep-alive"
                         value={settings.keepAlive}
@@ -184,8 +187,8 @@ export function SettingsDialog({
                     </Field>
                     <Field
                       id="max-output"
-                      label="Answer length (tokens)"
-                      hint="Answers that reach this limit are marked and can be continued."
+                      label="Svarslängd (tokens)"
+                      hint="Svar som når gränsen markeras och går att fortsätta."
                     >
                       <input
                         id="max-output"
@@ -200,8 +203,8 @@ export function SettingsDialog({
                     </Field>
                     <Field
                       id="thinking-budget"
-                      label="Thinking budget (tokens)"
-                      hint="Extra room used only when Thinking is on."
+                      label="Tänkbudget (tokens)"
+                      hint="Extra utrymme som bara används med Tänk efter på."
                     >
                       <input
                         id="thinking-budget"
@@ -217,9 +220,9 @@ export function SettingsDialog({
                   </div>
                 </fieldset>
                 <fieldset>
-                  <legend>Web</legend>
+                  <legend>Webb</legend>
                   <div className="field-grid">
-                    <Field id="search-results" label="Search results">
+                    <Field id="search-results" label="Sökträffar">
                       <input
                         id="search-results"
                         type="number"
@@ -231,8 +234,8 @@ export function SettingsDialog({
                     </Field>
                     <Field
                       id="page-characters"
-                      label="Page excerpt (characters)"
-                      hint="How much of a page the model sees per read."
+                      label="Text per sida (tecken)"
+                      hint="Hur mycket av en sida modellen ser åt gången."
                     >
                       <input
                         id="page-characters"
@@ -253,7 +256,7 @@ export function SettingsDialog({
                     checked={settings.autoTitles}
                     onChange={(e) => update('autoTitles', e.target.checked)}
                   />
-                  Name new conversations with the model
+                  Låt modellen döpa nya chattar
                 </label>
                 <label className="checkbox">
                   <input
@@ -261,7 +264,7 @@ export function SettingsDialog({
                     checked={settings.memoryEnabled}
                     onChange={(e) => update('memoryEnabled', e.target.checked)}
                   />
-                  Let Leona remember things between conversations
+                  Låt Leona minnas saker mellan chattar
                 </label>
               </>
             )}
@@ -282,15 +285,15 @@ export function SettingsDialog({
           <ErrorAlert error={errors} />
           <div className="dialog-actions">
             <button type="button" className="secondary" onClick={onClose}>
-              Cancel
+              Avbryt
             </button>
             <button className="primary" form="settings-form" disabled={saving}>
-              Save
+              Spara
             </button>
           </div>
         </>
       ) : (
-        <p className="dialog-loading">{errors || 'Loading…'}</p>
+        <p className="dialog-loading">{errors || 'Läser in …'}</p>
       )}
     </Dialog>
   );

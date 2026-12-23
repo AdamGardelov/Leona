@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, send, type Skill, type SkillInput, errorText } from '../api';
 import { Icon } from '../icons';
+import { confirmAction } from './Confirm';
 import { Dialog } from './Dialog';
 import { ErrorAlert } from './ErrorAlert';
 import { Field } from './Field';
@@ -16,7 +17,7 @@ function SkillFields({
 }) {
   return (
     <>
-      <Field id="skill-name" label="Name">
+      <Field id="skill-name" label="Namn">
         <input
           id="skill-name"
           maxLength={60}
@@ -26,19 +27,19 @@ function SkillFields({
       </Field>
       <Field
         id="skill-when"
-        label="When to use it"
-        hint="Leona uses the skill when a request shares words with its name and this sentence."
+        label="När den ska användas"
+        hint="Leona använder färdigheten när din fråga delar ord med namnet och den här meningen."
       >
         <input
           id="skill-when"
           maxLength={300}
           aria-describedby="skill-when-hint"
           value={value.whenToUse}
-          placeholder="For example: When I ask for my weekly work report"
+          placeholder="Till exempel: När jag ber om min veckorapport"
           onChange={(e) => onChange({ ...value, whenToUse: e.target.value })}
         />
       </Field>
-      <Field id="skill-steps" label="Steps">
+      <Field id="skill-steps" label="Steg">
         <textarea
           id="skill-steps"
           rows={7}
@@ -99,14 +100,14 @@ export function SkillDialog({
   }
 
   return (
-    <Dialog title="Save as skill" open={open} onClose={() => onClose(false)}>
+    <Dialog title="Spara som färdighet" open={open} onClose={() => onClose(false)}>
       <p className="hint">
-        A skill is a procedure Leona follows the next time you ask for something similar. Keep the
-        steps general, not about this one conversation.
+        En färdighet är ett arbetssätt som Leona följer nästa gång du ber om något liknande. Håll
+        stegen allmänna, inte om just den här chatten.
       </p>
       {drafting ? (
         <p className="dialog-loading" role="status">
-          Leona is writing a first version…
+          Leona skriver ett första förslag …
         </p>
       ) : (
         <form
@@ -123,14 +124,14 @@ export function SkillDialog({
       <ErrorAlert error={error} />
       <div className="dialog-actions">
         <button type="button" className="secondary" onClick={() => onClose(false)}>
-          Cancel
+          Avbryt
         </button>
         <button
           className="primary"
           form="skill-form"
           disabled={drafting || saving || !complete(value)}
         >
-          Save skill
+          Spara färdighet
         </button>
       </div>
     </Dialog>
@@ -174,7 +175,9 @@ export function SkillsSection({ open }: { open: boolean }) {
   }
 
   async function remove(skill: Skill) {
-    if (!window.confirm(`Remove the skill ${skill.name}?`)) {
+    if (
+      !(await confirmAction({ title: 'Ta bort färdigheten?', text: skill.name, action: 'Ta bort' }))
+    ) {
       return;
     }
     try {
@@ -187,10 +190,10 @@ export function SkillsSection({ open }: { open: boolean }) {
 
   return (
     <section className="settings-section" aria-labelledby="skills-heading">
-      <h3 id="skills-heading">Skills ({skills.length})</h3>
+      <h3 id="skills-heading">Färdigheter ({skills.length})</h3>
       <p className="hint">
-        Procedures Leona reuses for similar requests. Save one from an answer with the lightning
-        button, or ask Leona to remember how to do something.
+        Arbetssätt som Leona återanvänder för liknande frågor. Spara ett från menyn under ett svar,
+        eller be Leona komma ihåg hur du vill ha något gjort.
       </p>
       {skills.length > 0 && (
         <ul className="settings-list">
@@ -199,13 +202,13 @@ export function SkillsSection({ open }: { open: boolean }) {
               <span className="list-text">
                 <b>{skill.name}</b>
                 <small>
-                  {skill.whenToUse} · used {skill.uses} {skill.uses === 1 ? 'time' : 'times'}
+                  {skill.whenToUse} · använd {skill.uses} {skill.uses === 1 ? 'gång' : 'gånger'}
                 </small>
               </span>
               <button
                 type="button"
                 className="message-action"
-                aria-label={`Edit ${skill.name}`}
+                aria-label={`Ändra ${skill.name}`}
                 onClick={() => setEditing({ ...skill })}
               >
                 <Icon name="pencil" size={15} />
@@ -213,7 +216,7 @@ export function SkillsSection({ open }: { open: boolean }) {
               <button
                 type="button"
                 className="message-action"
-                aria-label={`Remove ${skill.name}`}
+                aria-label={`Ta bort ${skill.name}`}
                 onClick={() => void remove(skill)}
               >
                 <Icon name="trash" size={15} />
@@ -230,21 +233,21 @@ export function SkillsSection({ open }: { open: boolean }) {
             void save();
           }}
         >
-          <h4>{editing.id ? 'Edit skill' : 'New skill'}</h4>
+          <h4>{editing.id ? 'Ändra färdighet' : 'Ny färdighet'}</h4>
           <SkillFields value={editing} onChange={(value) => setEditing({ ...editing, ...value })} />
           <div className="dialog-actions">
             <button type="button" className="secondary" onClick={() => setEditing(null)}>
-              Cancel
+              Avbryt
             </button>
             <button className="primary" disabled={!complete(editing)}>
-              Save skill
+              Spara färdighet
             </button>
           </div>
         </form>
       ) : (
         <button type="button" className="secondary" onClick={() => setEditing({ ...empty })}>
           <Icon name="plus" size={15} />
-          New skill
+          Ny färdighet
         </button>
       )}
       <ErrorAlert error={error} />

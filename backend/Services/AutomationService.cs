@@ -53,6 +53,15 @@ public partial class AutomationService(ChatDb db)
         _ => string.Join(", ", s_dayNames.Where((_, i) => (days & (1 << i)) != 0).Select(d => char.ToUpper(d[0]) + d[1..]))
     };
 
+    // The same for the user, on approval cards.
+    public static string SwedishDays(int days) => days switch
+    {
+        127 => "Varje dag",
+        31 => "Vardagar",
+        96 => "Helger",
+        _ => string.Join(", ", new[] { "mån", "tis", "ons", "tors", "fre", "lör", "sön" }.Where((_, i) => (days & (1 << i)) != 0))
+    };
+
     // "weekdays", "daily", "weekends" or a list like "mon, wed, fri" (Swedish names work too).
     public static int ParseDays(string? text)
     {

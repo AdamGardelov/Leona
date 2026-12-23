@@ -25,6 +25,9 @@ public record ConversationUpdate(bool? Pinned, bool? Archived, string? Title, in
 
 public record ConversationCreate(int? ProjectId);
 
+// A chat where something was said that matches a search, with the words around it.
+public record ConversationHit(int ConversationId, string Title, string Snippet);
+
 public class ConversationService(ChatDb db)
 {
     // Pinned conversations first, then newest. Archived ones are listed only on request.
@@ -32,6 +35,47 @@ public class ConversationService(ChatDb db)
         db.Conversations.AsNoTracking().Where(c => c.Archived == archived)
             .OrderByDescending(c => c.Pinned).ThenByDescending(c => c.UpdatedAt).ThenByDescending(c => c.Id)
             .ToListAsync(ct);
+
+    // Chats, archived ones too, where the text was written by either side; the newest message in each decides
+    // the order and the excerpt. Compared here rather than in SQLite, whose LIKE only ignores case for a-z.
+    public async Task<List<ConversationHit>> SearchAsync(string query, int limit, CancellationToken ct)
+    {
+        var wanted = query.Trim();
+        var hits = new List<ConversationHit>();
+        if (wanted.Length < 2)
+            return hits;
+        var seen = new HashSet<int>();
+        var messages = db.Messages.AsNoTracking().OrderByDescending(m => m.Id)
+            .Join(db.Conversations, m => m.ConversationId, c => c.Id, (m, c) => new { c.Id, c.Title, m.Content })
+            .AsAsyncEnumerable();
+        await foreach (var message in messages.WithCancellation(ct))
+        {
+            if (seen.Contains(message.Id))
+                continue;
+            var at = message.Content.IndexOf(wanted, StringComparison.OrdinalIgnoreCase);
+            if (at < 0)
+                continue;
+            seen.Add(message.Id);
+            hits.Add(new ConversationHit(message.Id, message.Title, Snippet(message.Content, at, wanted.Length)));
+            if (hits.Count >= limit)
+                break;
+        }
+
+        return hits;
+    }
+
+    private static string Snippet(string text, int at, int length)
+    {
+        var start = Math.Max(0, at - 50);
+        var end = Math.Min(text.Length, at + length + 90);
+        // Never cut an emoji in half.
+        if (start > 0 && char.IsLowSurrogate(text[start]))
+            start--;
+        if (end < text.Length && char.IsLowSurrogate(text[end]))
+            end++;
+        var words = string.Join(' ', text[start..end].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return (start > 0 ? "…" : "") + words + (end < text.Length ? "…" : "");
+    }
 
     public async Task<Conversation> CreateAsync(CancellationToken ct, int? projectId = null)
     {

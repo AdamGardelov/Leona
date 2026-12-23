@@ -50,7 +50,7 @@ export function Dialog({
         <div className="dialog-body">
           <header className="dialog-head">
             <h2 id="dialog-title">{title}</h2>
-            <button className="panel-toggle" aria-label="Close" onClick={onClose}>
+            <button className="panel-toggle" aria-label="Stäng" onClick={onClose}>
               <Icon name="close" size={18} />
             </button>
           </header>

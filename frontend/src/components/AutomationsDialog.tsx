@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, send, type ScheduledTask, type Settings, type Watch, errorText } from '../api';
 import { Icon } from '../icons';
+import { modelLabel, modelOption } from '../models';
+import { scheduleText } from '../serverText';
+import { confirmAction } from './Confirm';
 import { Dialog } from './Dialog';
 import { ErrorAlert } from './ErrorAlert';
 import { weekdayTime } from '../format';
 
-const dayNames = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const dayLabels = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const dayNames = ['M', 'T', 'O', 'T', 'F', 'L', 'S'];
+const dayLabels = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag'];
 const intervals = [15, 30, 60, 180, 720, 1440];
 
 type TaskDraft = {
@@ -84,6 +87,9 @@ export function AutomationsDialog({
   } | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const editorHeading = useRef<HTMLHeadingElement>(null);
+  const returnFocus = useRef<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [defaultModel, setDefaultModel] = useState('');
   // "Run now" answers on the card that was pressed: starting, running, done or why it could not run.
@@ -106,7 +112,7 @@ export function AutomationsDialog({
       setNotes((previous) => ({
         ...previous,
         ...Object.fromEntries(
-          finished.map((task) => [task.id, { text: 'Finished. Open results to see the answer.' }]),
+          finished.map((task) => [task.id, { text: 'Klart. Öppna resultatet för att se svaret.' }]),
         ),
       }));
     }
@@ -159,9 +165,29 @@ export function AutomationsDialog({
     }
   }
 
+  const editing = task !== null;
+  useEffect(() => {
+    if (editing) {
+      editorHeading.current?.focus();
+      editorHeading.current?.scrollIntoView({ block: 'start' });
+    } else {
+      if (returnFocus.current) {
+        document.getElementById(returnFocus.current)?.focus();
+      }
+    }
+  }, [editing]);
+
+  function editTask(draft: TaskDraft, button: HTMLButtonElement) {
+    returnFocus.current = button.id;
+    setError('');
+    setNotice('');
+    setTask(draft);
+  }
+
   async function run(action: () => Promise<unknown>, message?: string) {
     setError('');
     setNotice('');
+    setBusy(true);
     try {
       await action();
       if (message) {
@@ -170,6 +196,8 @@ export function AutomationsDialog({
       await load();
     } catch (e) {
       setError(errorText(e));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -188,17 +216,19 @@ export function AutomationsDialog({
   }
 
   return (
-    <Dialog title="Automations" open={open} wide onClose={onClose}>
-      <div className="segmented" role="tablist" aria-label="Automations">
-        <button role="tab" aria-selected={tab === 'tasks'} onClick={() => setTab('tasks')}>
-          <Icon name="clock" size={15} />
-          Scheduled
-        </button>
-        <button role="tab" aria-selected={tab === 'watches'} onClick={() => setTab('watches')}>
-          <Icon name="eye" size={15} />
-          Watches
-        </button>
-      </div>
+    <Dialog title="Automatiseringar" open={open} wide onClose={onClose}>
+      {!task && (
+        <div className="segmented" role="tablist" aria-label="Automatiseringar">
+          <button role="tab" aria-selected={tab === 'tasks'} onClick={() => setTab('tasks')}>
+            <Icon name="clock" size={15} />
+            Schemalagt
+          </button>
+          <button role="tab" aria-selected={tab === 'watches'} onClick={() => setTab('watches')}>
+            <Icon name="eye" size={15} />
+            Bevakningar
+          </button>
+        </div>
+      )}
       {notice && (
         <p className="notice-text" role="status">
           {notice}
@@ -206,85 +236,114 @@ export function AutomationsDialog({
       )}
       <ErrorAlert error={error} />
       {tab === 'tasks' ? (
-        <section className="automation-list" aria-label="Scheduled tasks">
-          {tasks.map((t) => (
-            <article key={t.id} className="automation-card">
-              <div className="automation-head">
-                <div className="automation-title">
-                  <b>{t.name}</b>
-                  <small>
-                    {t.schedule} · next {when(t.nextRun)}
-                    {modelOf(t) && ` · ${modelOf(t)}`}
-                  </small>
+        <section className="automation-list" aria-label="Schemalagda uppgifter">
+          {!task && (
+            <p className="hint">
+              Pausa ett schema för att stoppa kommande körningar. En körning som redan är igång blir
+              klar ändå.
+            </p>
+          )}
+          {!task &&
+            tasks.map((t) => (
+              <article key={t.id} className={`automation-card${t.enabled ? '' : ' is-paused'}`}>
+                <div className="automation-head">
+                  <div className="automation-title">
+                    <b>{t.name}</b>
+                    <small>
+                      {scheduleText(t.days, t.time)}
+                      {t.enabled ? ` · Nästa ${when(t.nextRun)}` : ' · Inget planerat'}
+                      {modelOf(t) && ` · ${modelLabel(modelOf(t))}`}
+                    </small>
+                  </div>
+                  <span className={`schedule-state${t.enabled ? '' : ' paused'}`}>
+                    {t.enabled ? 'Aktiv' : 'Pausad'}
+                  </span>
                 </div>
-                <Switch
-                  checked={t.enabled}
-                  label={`${t.name} on`}
-                  onChange={(enabled) =>
-                    void run(() => send(`/tasks/${t.id}`, 'PUT', { ...taskBody(t), enabled }))
-                  }
-                />
-              </div>
-              <p className="automation-prompt">{t.prompt}</p>
-              {t.runStatus === 'awaiting_approval' ? (
-                <p className="automation-status waiting" role="status">
-                  Waiting for your approval. Open it to approve or decline.
-                </p>
-              ) : t.runStatus ? (
-                <p className="automation-status" role="status">
-                  <span className="pulse" />
-                  Running now. You'll get a notification when it is done.
-                </p>
-              ) : (
-                notes[t.id] && (
-                  <p
-                    className={
-                      notes[t.id].failed ? 'automation-status failed' : 'automation-status done'
-                    }
-                    role={notes[t.id].failed ? 'alert' : 'status'}
-                  >
-                    {notes[t.id].text}
+                <p className="automation-prompt">{t.prompt}</p>
+                {t.runStatus === 'awaiting_approval' ? (
+                  <p className="automation-status waiting" role="status">
+                    Väntar på ditt godkännande. Öppna för att svara.
                   </p>
-                )
-              )}
-              <div className="automation-actions">
-                <button
-                  className="secondary small"
-                  disabled={starting === t.id || !!t.runStatus}
-                  onClick={() => void runNow(t)}
-                >
-                  <Icon name="play" size={14} />
-                  {starting === t.id ? 'Starting…' : t.runStatus ? 'Running…' : 'Run now'}
-                </button>
-                {t.conversationId && (
-                  <button
-                    className={t.runStatus ? 'primary small' : 'secondary small'}
-                    onClick={() => onOpenConversation(t.conversationId!)}
-                  >
-                    {t.runStatus === 'awaiting_approval'
-                      ? 'Open to approve'
-                      : t.runStatus
-                        ? 'Follow along'
-                        : 'Open results'}
-                  </button>
+                ) : t.runStatus ? (
+                  <p className="automation-status" role="status">
+                    <span className="pulse" />
+                    Körs nu. Du får en avisering när det är klart.
+                  </p>
+                ) : (
+                  notes[t.id] && (
+                    <p
+                      className={
+                        notes[t.id].failed ? 'automation-status failed' : 'automation-status done'
+                      }
+                      role={notes[t.id].failed ? 'alert' : 'status'}
+                    >
+                      {notes[t.id].text}
+                    </p>
+                  )
                 )}
-                <button className="secondary small" onClick={() => setTask({ ...t })}>
-                  Edit
-                </button>
-                <button
-                  className="message-action"
-                  aria-label={`Delete ${t.name}`}
-                  onClick={() =>
-                    window.confirm(`Delete ${t.name}?`) &&
-                    void run(() => send(`/tasks/${t.id}`, 'DELETE'))
-                  }
-                >
-                  <Icon name="trash" size={15} />
-                </button>
-              </div>
-            </article>
-          ))}
-          {!tasks.length && <p className="hint">Nothing scheduled yet.</p>}
+                <div className="automation-actions">
+                  <button
+                    className="secondary small schedule-toggle"
+                    disabled={busy}
+                    aria-label={`${t.enabled ? 'Pausa' : 'Återuppta'} ${t.name}`}
+                    onClick={() =>
+                      void run(
+                        () =>
+                          send(`/tasks/${t.id}`, 'PUT', { ...taskBody(t), enabled: !t.enabled }),
+                        `${t.name} är ${t.enabled ? 'pausad' : 'aktiv igen'}.`,
+                      )
+                    }
+                  >
+                    {t.enabled ? 'Pausa' : 'Återuppta'}
+                  </button>
+                  <button
+                    className="secondary small"
+                    disabled={starting === t.id || !!t.runStatus}
+                    onClick={() => void runNow(t)}
+                  >
+                    <Icon name="play" size={14} />
+                    {starting === t.id ? 'Startar …' : t.runStatus ? 'Körs …' : 'Kör nu'}
+                  </button>
+                  {t.conversationId && (
+                    <button
+                      className={t.runStatus ? 'primary small' : 'secondary small'}
+                      onClick={() => onOpenConversation(t.conversationId!)}
+                    >
+                      {t.runStatus === 'awaiting_approval'
+                        ? 'Öppna och svara'
+                        : t.runStatus
+                          ? 'Följ med'
+                          : 'Öppna resultat'}
+                    </button>
+                  )}
+                  <button
+                    className="secondary small"
+                    disabled={busy}
+                    id={`edit-schedule-${t.id}`}
+                    onClick={(e) => editTask({ ...t }, e.currentTarget)}
+                  >
+                    Ändra
+                  </button>
+                  <button
+                    className="message-action"
+                    disabled={busy}
+                    aria-label={`Ta bort ${t.name}`}
+                    onClick={() =>
+                      void confirmAction({
+                        title: `Ta bort ${t.name}?`,
+                        text: 'Schemat tas bort. Chatten med resultaten finns kvar.',
+                        action: 'Ta bort',
+                      }).then((yes) =>
+                        yes ? run(() => send(`/tasks/${t.id}`, 'DELETE')) : undefined,
+                      )
+                    }
+                  >
+                    <Icon name="trash" size={15} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          {!task && !tasks.length && <p className="hint">Inget är schemalagt än.</p>}
           {!task && (
             <div className="automation-add">
               {!tasks.some((t) => t.name === 'Morning brief') && (
@@ -293,11 +352,11 @@ export function AutomationsDialog({
                   onClick={() =>
                     void run(
                       () => send('/tasks/morning-brief', 'POST'),
-                      'Morning brief added: weekdays at 07:00.',
+                      'Morgonbrevet är tillagt: vardagar kl. 07:00.',
                     )
                   }
                 >
-                  Add morning brief
+                  Lägg till morgonbrev
                 </button>
               )}
               {!tasks.some((t) => t.name === 'Konsertradar') && (
@@ -306,140 +365,200 @@ export function AutomationsDialog({
                   onClick={() =>
                     void run(
                       () => send('/tasks/concert-radar', 'POST'),
-                      'Concert radar added: Mondays at 09:00, only when there is something new.',
+                      'Konsertradarn är tillagd: måndagar kl. 09:00, bara när det finns något nytt.',
                     )
                   }
                 >
                   <Icon name="music" size={15} />
-                  Add concert radar
+                  Lägg till konsertradar
                 </button>
               )}
-              <button className="secondary" onClick={() => setTask({ ...emptyTask })}>
-                New schedule
+              <button
+                className="primary"
+                disabled={busy}
+                id="new-schedule"
+                onClick={(e) => editTask({ ...emptyTask }, e.currentTarget)}
+              >
+                Nytt schema
               </button>
             </div>
           )}
           {task && (
             <form
-              className="account-form"
+              className="account-form schedule-editor"
+              aria-labelledby="schedule-editor-title"
+              aria-busy={busy}
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(async () => {
-                  await send(
-                    task.id ? `/tasks/${task.id}` : '/tasks',
-                    task.id ? 'PUT' : 'POST',
-                    taskBody(task),
-                  );
-                  setTask(null);
-                });
+                if (busy) {
+                  return;
+                }
+                void run(
+                  async () => {
+                    await send(
+                      task.id ? `/tasks/${task.id}` : '/tasks',
+                      task.id ? 'PUT' : 'POST',
+                      taskBody(task),
+                    );
+                    setTask(null);
+                  },
+                  task.id ? 'Schemat är uppdaterat.' : 'Schemat är skapat.',
+                );
               }}
             >
-              <div className="field">
-                <label htmlFor="task-name">Name</label>
-                <input
-                  id="task-name"
-                  value={task.name}
-                  onChange={(e) => setTask({ ...task, name: e.target.value })}
-                />
+              <div className="schedule-editor-heading">
+                <h3 id="schedule-editor-title" ref={editorHeading} tabIndex={-1}>
+                  {task.id ? 'Ändra schema' : 'Nytt schema'}
+                </h3>
+                <p className="hint">{task.id ? task.name : 'Välj vad Leona ska göra och när.'}</p>
               </div>
-              <div className="field">
-                <label htmlFor="task-prompt">What Leona should do</label>
-                <textarea
-                  id="task-prompt"
-                  rows={3}
-                  value={task.prompt}
-                  placeholder="For example: Check my unread mail and tell me what needs an answer today."
-                  onChange={(e) => setTask({ ...task, prompt: e.target.value })}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="task-time">Time</label>
-                <input
-                  id="task-time"
-                  type="time"
-                  value={task.time}
-                  onChange={(e) => setTask({ ...task, time: e.target.value })}
-                />
-              </div>
-              <fieldset className="day-picker">
-                <legend>Days</legend>
-                {dayNames.map((day, i) => (
-                  <button
-                    type="button"
-                    key={i}
-                    aria-label={dayLabels[i]}
-                    aria-pressed={(task.days & (1 << i)) !== 0}
-                    onClick={() => setTask({ ...task, days: task.days ^ (1 << i) })}
-                  >
-                    {day}
-                  </button>
-                ))}
-              </fieldset>
-              <div className="field">
-                <label htmlFor="task-model">Model</label>
-                <select
-                  id="task-model"
-                  value={task.model}
-                  onChange={(e) => setTask({ ...task, model: e.target.value })}
-                >
-                  <option value="">Default{defaultModel ? ` (${defaultModel})` : ''}</option>
-                  {task.model && !models.includes(task.model) && (
-                    <option value={task.model}>{task.model} (not installed)</option>
-                  )}
-                  {models.map((name) => (
-                    <option key={name}>{name}</option>
+              <fieldset className="schedule-fields" disabled={busy}>
+                <div className="field">
+                  <label htmlFor="task-name">Namn</label>
+                  <input
+                    id="task-name"
+                    required
+                    maxLength={60}
+                    value={task.name}
+                    onChange={(e) => setTask({ ...task, name: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="task-prompt">Vad Leona ska göra</label>
+                  <textarea
+                    id="task-prompt"
+                    rows={5}
+                    required
+                    maxLength={4000}
+                    value={task.prompt}
+                    placeholder="Till exempel: Gå igenom mina olästa mejl och säg vad jag behöver svara på i dag."
+                    onChange={(e) => setTask({ ...task, prompt: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="task-time">Tid</label>
+                  <input
+                    id="task-time"
+                    type="time"
+                    required
+                    value={task.time}
+                    onChange={(e) => setTask({ ...task, time: e.target.value })}
+                  />
+                </div>
+                <p className="hint">Tiden följer datorn som kör Leona.</p>
+                <fieldset className="day-picker">
+                  <legend>Dagar</legend>
+                  {dayNames.map((day, i) => (
+                    <button
+                      type="button"
+                      key={i}
+                      aria-label={dayLabels[i]}
+                      aria-pressed={(task.days & (1 << i)) !== 0}
+                      onClick={() => setTask({ ...task, days: task.days ^ (1 << i) })}
+                    >
+                      {day}
+                    </button>
                   ))}
-                </select>
-              </div>
-              <fieldset className="tool-checks">
-                <legend>Tools</legend>
-                {(['web', 'accounts', 'files'] as const).map((key) => (
-                  <label key={key} className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={task[key]}
-                      onChange={(e) => setTask({ ...task, [key]: e.target.checked })}
-                    />
-                    {key === 'accounts'
-                      ? 'Personal (mail, calendar, home)'
-                      : key === 'web'
-                        ? 'Web'
-                        : 'Files'}
-                  </label>
-                ))}
+                </fieldset>
+                {!task.days && (
+                  <p className="error-text" role="status">
+                    Välj minst en dag.
+                  </p>
+                )}
+                <div className="field">
+                  <label htmlFor="task-model">Modell</label>
+                  <select
+                    id="task-model"
+                    value={task.model}
+                    onChange={(e) => setTask({ ...task, model: e.target.value })}
+                  >
+                    <option value="">
+                      Standard{defaultModel ? ` (${modelLabel(defaultModel)})` : ''}
+                    </option>
+                    {task.model && !models.includes(task.model) && (
+                      <option value={task.model}>
+                        {modelOption(task.model)} (inte installerad)
+                      </option>
+                    )}
+                    {models.map((name) => (
+                      <option key={name} value={name}>
+                        {modelOption(name)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <fieldset className="tool-checks">
+                  <legend>Verktyg</legend>
+                  {(['web', 'accounts', 'files'] as const).map((key) => (
+                    <label key={key} className="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={task[key]}
+                        onChange={(e) => setTask({ ...task, [key]: e.target.checked })}
+                      />
+                      {key === 'accounts'
+                        ? 'Personligt (mejl, kalender, hemmet)'
+                        : key === 'web'
+                          ? 'Webb'
+                          : 'Filer'}
+                    </label>
+                  ))}
+                </fieldset>
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={task.enabled}
+                    onChange={(e) => setTask({ ...task, enabled: e.target.checked })}
+                  />
+                  Schemat är aktivt
+                </label>
+                <p className="hint">
+                  {task.enabled
+                    ? 'Körs av sig självt de valda dagarna.'
+                    : 'Pausat. Återuppta när du vill; Kör nu fungerar ändå.'}
+                </p>
               </fieldset>
-              <div className="dialog-actions">
-                <button type="button" className="secondary" onClick={() => setTask(null)}>
-                  Cancel
+              <div className="dialog-actions schedule-editor-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => setTask(null)}
+                >
+                  Avbryt
                 </button>
                 <button
                   className="primary"
-                  disabled={!task.name.trim() || !task.prompt.trim() || !task.days}
+                  disabled={
+                    busy || !task.name.trim() || !task.prompt.trim() || !task.days || !task.time
+                  }
                 >
-                  Save
+                  {busy ? 'Sparar …' : task.id ? 'Spara ändringar' : 'Skapa schema'}
                 </button>
               </div>
             </form>
           )}
         </section>
       ) : (
-        <section className="automation-list" aria-label="Watches">
+        <section className="automation-list" aria-label="Bevakningar">
           {watches.map((w) => (
             <article key={w.id} className="automation-card">
               <div className="automation-head">
                 <div className="automation-title">
                   <b>{w.name}</b>
                   <small>
-                    Every{' '}
+                    Var{' '}
                     {w.intervalMinutes < 60
-                      ? `${w.intervalMinutes} min`
-                      : `${w.intervalMinutes / 60} h`}
-                    {w.below != null && ` · below ${w.below}`} · checked {when(w.lastCheckedAt)}
+                      ? `${w.intervalMinutes}:e minut`
+                      : w.intervalMinutes === 60
+                        ? 'timme'
+                        : `${w.intervalMinutes / 60}:e timme`}
+                    {w.below != null && ` · under ${w.below}`} · kollad {when(w.lastCheckedAt)}
                   </small>
                 </div>
                 <Switch
                   checked={w.enabled}
-                  label={`${w.name} on`}
+                  label={`${w.name} på`}
                   onChange={(enabled) =>
                     void run(() =>
                       send(`/watches/${w.id}`, 'PUT', {
@@ -458,7 +577,7 @@ export function AutomationsDialog({
                 {w.lastError ? (
                   <span className="error-text">{w.lastError}</span>
                 ) : (
-                  (w.lastValue ?? 'Not checked yet')
+                  (w.lastValue ?? 'Inte kollad än')
                 )}
               </p>
               <div className="automation-actions">
@@ -466,7 +585,7 @@ export function AutomationsDialog({
                   className="secondary small"
                   onClick={() => void run(() => send(`/watches/${w.id}/check`, 'POST'))}
                 >
-                  Check now
+                  Kolla nu
                 </button>
                 <a
                   className="secondary small"
@@ -474,14 +593,18 @@ export function AutomationsDialog({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Open page
+                  Öppna sidan
                 </a>
                 <button
                   className="message-action"
-                  aria-label={`Delete ${w.name}`}
+                  aria-label={`Ta bort ${w.name}`}
                   onClick={() =>
-                    window.confirm(`Stop watching ${w.name}?`) &&
-                    void run(() => send(`/watches/${w.id}`, 'DELETE'))
+                    void confirmAction({
+                      title: `Sluta bevaka ${w.name}?`,
+                      action: 'Sluta bevaka',
+                    }).then((yes) =>
+                      yes ? run(() => send(`/watches/${w.id}`, 'DELETE')) : undefined,
+                    )
                   }
                 >
                   <Icon name="trash" size={15} />
@@ -491,8 +614,8 @@ export function AutomationsDialog({
           ))}
           {!watches.length && (
             <p className="hint">
-              Watch a price or a page and get a notification when it changes. You can also ask Leona
-              in a chat with Personal on.
+              Bevaka ett pris eller en sida och få en avisering när något ändras. Du kan också be
+              Leona i en chatt med Personligt på.
             </p>
           )}
           {watch ? (
@@ -512,7 +635,7 @@ export function AutomationsDialog({
               }}
             >
               <div className="field">
-                <label htmlFor="watch-url">Page</label>
+                <label htmlFor="watch-url">Sida</label>
                 <input
                   id="watch-url"
                   type="url"
@@ -522,17 +645,17 @@ export function AutomationsDialog({
                 />
               </div>
               <div className="field">
-                <label htmlFor="watch-find">Text before the value</label>
+                <label htmlFor="watch-find">Texten före värdet</label>
                 <input
                   id="watch-find"
                   value={watch.find}
-                  placeholder="For example Price"
+                  placeholder="Till exempel Pris"
                   onChange={(e) => setWatch({ ...watch, find: e.target.value })}
                 />
               </div>
               <div className="field-grid">
                 <div className="field">
-                  <label htmlFor="watch-below">Notify below (optional)</label>
+                  <label htmlFor="watch-below">Avisera under (valfritt)</label>
                   <input
                     id="watch-below"
                     inputMode="decimal"
@@ -541,7 +664,7 @@ export function AutomationsDialog({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="watch-interval">Check every</label>
+                  <label htmlFor="watch-interval">Kolla var</label>
                   <select
                     id="watch-interval"
                     value={watch.interval}
@@ -549,7 +672,7 @@ export function AutomationsDialog({
                   >
                     {intervals.map((m) => (
                       <option key={m} value={m}>
-                        {m < 60 ? `${m} minutes` : m === 60 ? 'hour' : `${m / 60} hours`}
+                        {m < 60 ? `${m}:e minut` : m === 60 ? 'timme' : `${m / 60}:e timme`}
                       </option>
                     ))}
                   </select>
@@ -557,10 +680,10 @@ export function AutomationsDialog({
               </div>
               <div className="dialog-actions">
                 <button type="button" className="secondary" onClick={() => setWatch(null)}>
-                  Cancel
+                  Avbryt
                 </button>
                 <button className="primary" disabled={!watch.url || !watch.find.trim()}>
-                  Start watching
+                  Börja bevaka
                 </button>
               </div>
             </form>
@@ -570,7 +693,7 @@ export function AutomationsDialog({
                 className="primary"
                 onClick={() => setWatch({ url: '', find: '', below: '', interval: 60 })}
               >
-                New watch
+                Ny bevakning
               </button>
             </div>
           )}

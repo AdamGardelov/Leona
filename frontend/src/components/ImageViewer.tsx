@@ -88,7 +88,7 @@ function ImageViewer({ image, onClosed }: { image: AttachmentRef | null; onClose
     <dialog
       ref={dialog}
       className="image-viewer"
-      aria-label={image?.name ?? 'Photo'}
+      aria-label={image?.name ?? 'Bild'}
       // Closed by the browser itself (such as Android's back button). A close event that arrives late,
       // after the photo was opened again, is ignored.
       onClose={() => {
@@ -132,8 +132,8 @@ function ImageViewer({ image, onClosed }: { image: AttachmentRef | null; onClose
               <button
                 type="button"
                 className="viewer-button"
-                aria-label="Save or share the photo"
-                title="Save or share"
+                aria-label="Spara eller dela bilden"
+                title="Spara eller dela"
                 onClick={() => void navigator.share({ files: [file] }).catch(() => {})}
               >
                 <Icon name="share" size={20} />
@@ -144,8 +144,8 @@ function ImageViewer({ image, onClosed }: { image: AttachmentRef | null; onClose
                   className="viewer-button"
                   href={url}
                   download={image.name}
-                  aria-label="Download the photo"
-                  title="Download"
+                  aria-label="Ladda ner bilden"
+                  title="Ladda ner"
                 >
                   <Icon name="share" size={20} />
                 </a>
@@ -154,8 +154,8 @@ function ImageViewer({ image, onClosed }: { image: AttachmentRef | null; onClose
             <button
               type="button"
               className="viewer-button"
-              aria-label="Close"
-              title="Close"
+              aria-label="Stäng"
+              title="Stäng"
               onClick={close}
             >
               <Icon name="close" size={20} />

@@ -264,7 +264,7 @@ public sealed class RunManager(IServiceScopeFactory scopes, ILogger<RunManager> 
                 await NameConversationAsync(id, run.ConversationId, request.Model, chat, ct);
             // Research takes minutes, so its report is announced like a scheduled task's.
             if (status == RunStatus.Completed && request.Research)
-                await scope.ServiceProvider.GetRequiredService<NotificationService>().NotifyAsync(profile.Id, "Research ready",
+                await scope.ServiceProvider.GetRequiredService<NotificationService>().NotifyAsync(profile.Id, "Djupsökningen är klar",
                     ContextBudget.Excerpt(request.Text, 140, "…"), $"/?conversation={run.ConversationId}", ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

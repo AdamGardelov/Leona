@@ -45,12 +45,12 @@ try
     result = await registry.ExecuteAsync(Call("read_file", new { path = "link.txt" }), input, default);
     Check(result.Content.StartsWith("Tool failed:"), "symbolic links rejected");
     result = await registry.ExecuteAsync(Call("read_file", new { path = "note.txt" }), input with { Files = false }, default);
-    Check(result.Status == ToolStatus.Unavailable && result.Content.Contains("Files toggle is off"), "disabled tools cannot execute");
+    Check(result.Status == ToolStatus.Unavailable && result.Content.Contains("Filer toggle is off"), "disabled tools cannot execute");
     result = await registry.ExecuteAsync(Call("find_activities", new { words = "babyrytmik" }), input with { Web = true }, default);
-    Check(result.Status == ToolStatus.Unavailable && result.Content.Contains("search_web") && result.Content.Contains("turn on Personal"),
+    Check(result.Status == ToolStatus.Unavailable && result.Content.Contains("search_web") && result.Content.Contains("turn on Personligt"),
         "an unavailable tool points to the web and the toggle that would allow it");
     result = await registry.ExecuteAsync(Call("read_file", new { path = "backend/Program.cs" }), input, default);
-    Check(result.Status == ToolStatus.Failed && result.Content.Contains("Settings › Folders"), "a missing file points to Settings › Folders while only the workspace is added");
+    Check(result.Status == ToolStatus.Failed && result.Content.Contains("Inställningar › Mappar"), "a missing file points to Inställningar › Mappar while only the workspace is added");
     result = await registry.ExecuteAsync(Call("read_page", new { url = "http://127.0.0.1/" }), input with { Web = true }, default);
     Check(result.Content.StartsWith("Tool failed:") && result.Status == ToolStatus.Failed, "local web requests blocked at connection time");
 
@@ -148,7 +148,7 @@ try
     result = await registry.ExecuteAsync(Call("read_file", new { path = "readme.md", folder = "elsewhere" }), input, default);
     Check(result.Status == ToolStatus.Failed && result.Content.Contains("Unknown folder"), "unknown folders are rejected");
     result = await registry.ExecuteAsync(Call("read_file", new { path = "missing.md", folder = "project" }), input, default);
-    Check(result.Status == ToolStatus.Failed && !result.Content.Contains("Settings › Folders"), "the folder hint is left out once folders are added");
+    Check(result.Status == ToolStatus.Failed && !result.Content.Contains("Inställningar › Mappar"), "the folder hint is left out once folders are added");
     result = await registry.ExecuteAsync(Call("read_file", new { path = "../readme.md", folder = "workspace" }), input, default);
     Check(result.Status == ToolStatus.Failed, "folders cannot be escaped");
     result = await registry.ExecuteAsync(Call("search_files", new { query = "readme" }), input, default);
@@ -291,6 +291,23 @@ try
             "embedding and decision models are not offered for chat");
 
     var conversationService = new ConversationService(db);
+    // Searching what was said: any case, also for åäö, one hit per chat, with the words around it.
+    var searchChat = new Conversation { Title = "Köksbänk" };
+    db.Conversations.Add(searchChat);
+    await db.SaveChangesAsync();
+    db.Messages.AddRange(
+        new Message { ConversationId = searchChat.Id, Role = "user", Content = "Vad kostar ÅTERBRUKAD björk?" },
+        new Message { ConversationId = searchChat.Id, Role = "assistant", Content = new string('x', 80) + " 😀 återbrukad\nbjörk " + new string('y', 200) });
+    await db.SaveChangesAsync();
+    var searchHits = await conversationService.SearchAsync(" Återbrukad ", 20, default);
+    Check(searchHits.Count == 1 && searchHits[0].ConversationId == searchChat.Id && searchHits[0].Title == "Köksbänk" &&
+          searchHits[0].Snippet.StartsWith('…') && searchHits[0].Snippet.EndsWith('…') && searchHits[0].Snippet.Contains("😀 återbrukad björk y"),
+        "chats are searchHits by what was said, whatever the case, with an excerpt");
+    Check((await conversationService.SearchAsync("å", 20, default)).Count == 0 &&
+          (await conversationService.SearchAsync("100%_", 20, default)).Count == 0,
+        "a single letter or a wildcard finds nothing by itself");
+    db.Conversations.Remove(searchChat);
+    await db.SaveChangesAsync();
     var disposable = await conversationService.CreateAsync(default);
     var disposableMessage = new Message { ConversationId = disposable.Id, Role = "user", Content = "delete test" };
     db.Messages.Add(disposableMessage);
@@ -300,7 +317,7 @@ try
     Check(await conversationService.DeleteAsync(disposable.Id, default), "existing conversation deleted");
     Check(!await db.Messages.AnyAsync(m => m.ConversationId == disposable.Id) && !await db.ToolEvidence.AnyAsync(e => e.ConversationId == disposable.Id), "deletion cascades to messages and tool evidence");
     Check(await db.Conversations.AnyAsync(c => c.Id == conversation.Id), "other conversations preserved");
-    Check(!await conversationService.DeleteAsync(disposable.Id, default), "missing conversation reports not found");
+    Check(!await conversationService.DeleteAsync(disposable.Id, default), "missing conversation reports not searchHits");
 
     handler.Repeat = false; handler.Truncate = true; events.Clear();
     await chat.GenerateAsync(conversation.Id, input with { Files = false }, e =>
@@ -433,17 +450,17 @@ try
     var projectService = new ProjectService(db);
     Check(await Refused(() => projectService.SaveAsync(null, new ProjectInput(" ", null), default)) &&
           await Refused(() => projectService.SaveAsync(null, new ProjectInput("Långt", new string('x', 4001)), default)), "projects need a name and short enough instructions");
-    var walle = await projectService.SaveAsync(null, new ProjectInput("Göra med Walle", "Walle är ett år. Föreslå bara saker för småbarn."), default);
-    var projectChat = await new ConversationService(db).CreateAsync(default, walle.Id);
+    var family = await projectService.SaveAsync(null, new ProjectInput("Göra med barnen", "Barnet är ett år. Föreslå bara saker för småbarn."), default);
+    var projectChat = await new ConversationService(db).CreateAsync(default, family.Id);
     var projectChatService = new ChatService(db, new OllamaClient(http), gate, registry, calibration, NullLogger<ChatService>.Instance,
         null, null, projectService);
     await projectChatService.GenerateAsync(projectChat.Id, new ChatRequest("Vad hittar vi på?", "test", false), _ => Task.CompletedTask, default);
-    Check(handler.LastMessages.Contains("Göra med Walle") && handler.LastMessages.Contains("Föreslå bara saker för småbarn"), "a project's chats get its instructions");
+    Check(handler.LastMessages.Contains("Göra med barnen") && handler.LastMessages.Contains("Föreslå bara saker för småbarn"), "a project's chats get its instructions");
     var leaseBytes = System.Text.Encoding.UTF8.GetBytes("Hyran för lägenheten är 9 450 kronor i månaden.\nAvtalet gäller från 1 oktober.");
     var lease = await uploadStore.SaveAsync(db, "hyresavtal.txt", new MemoryStream(leaseBytes), leaseBytes.Length, default);
-    await projectService.AddFileAsync(walle.Id, lease.Id, default);
-    Check(await Refused(() => projectService.AddFileAsync(walle.Id, image.Id, default)), "projects keep documents, not photos");
-    Check((await projectService.ListAsync(default)).Single(p => p.Id == walle.Id) is { Chats: 1, Files: [{ Name: "hyresavtal.txt" }] },
+    await projectService.AddFileAsync(family.Id, lease.Id, default);
+    Check(await Refused(() => projectService.AddFileAsync(family.Id, image.Id, default)), "projects keep documents, not photos");
+    Check((await projectService.ListAsync(default)).Single(p => p.Id == family.Id) is { Chats: 1, Files: [{ Name: "hyresavtal.txt" }] },
         "a project lists its chats and files");
     lease.CreatedAt = DateTime.UtcNow.AddDays(-2);
     db.SaveChanges();
@@ -469,14 +486,14 @@ try
     var owner = new Profile { Id = 1, Owner = true, Name = "Adam" };
     await indexer.IndexProfileAsync(owner, default);
     var documentIndex = new DocumentIndex(db, embeddings);
-    var leaseHits = await documentIndex.SearchAsync("Vad är hyran för lägenheten?", walle.Id, 3, default);
-    Check(leaseHits.FirstOrDefault() is { Document.Name: "hyresavtal.txt", Location: "line 1" } first && first.Document.ProjectId == walle.Id &&
+    var leaseHits = await documentIndex.SearchAsync("Vad är hyran för lägenheten?", family.Id, 3, default);
+    Check(leaseHits.FirstOrDefault() is { Document.Name: "hyresavtal.txt", Location: "line 1" } first && first.Document.ProjectId == family.Id &&
           first.Text.Contains("9 450"), "documents are indexed and found by meaning");
     var leaseIndexedAt = (await db.Documents.AsNoTracking().SingleAsync(d => d.Name == "hyresavtal.txt")).IndexedAt;
     await indexer.IndexProfileAsync(owner, default);
     Check((await db.Documents.AsNoTracking().SingleAsync(d => d.Name == "hyresavtal.txt")).IndexedAt == leaseIndexedAt,
         "unchanged documents are not indexed again");
-    var documentRegistry = new ToolRegistry(new TestClients(), web, files, config, documents: documentIndex) { ProjectId = walle.Id };
+    var documentRegistry = new ToolRegistry(new TestClients(), web, files, config, documents: documentIndex) { ProjectId = family.Id };
     await documentRegistry.PrepareAsync(photoChat, default);
     var searched = await documentRegistry.ExecuteAsync(Call("search_documents", new { query = "hyran" }), photoChat, default);
     Check(documentRegistry.Definitions(photoChat).Select(ToolSelector.NameOf).Contains("search_documents") &&
@@ -492,7 +509,7 @@ try
     Check(handler.LastMessages.Contains("9 450") && projectEvents.Any(e => e.Type == "tool_finished" && e.Name == "search_documents") &&
           await db.ToolEvidence.AnyAsync(e => e.ConversationId == projectChat.Id && e.ToolName == "search_documents"),
         "a project chat brings matching passages from its files to every question");
-    await projectService.DeleteAsync(walle.Id, default);
+    await projectService.DeleteAsync(family.Id, default);
     await indexer.IndexProfileAsync(owner, default);
     Check((await db.Conversations.AsNoTracking().SingleAsync(c => c.Id == projectChat.Id)).ProjectId == null &&
           !await db.Uploads.AnyAsync(u => u.Id == lease.Id) && !await db.Documents.AnyAsync(d => d.Name == "hyresavtal.txt"),
@@ -566,7 +583,7 @@ try
 
     var mailService = new MailService(accountService);
     var preview = MailService.Preview(await mailService.BuildAsync(stored, new MailService.Outgoing("Sambo <partner@example.com>", null, "Dinner", "See you at 7.", null), default));
-    Check(preview.Contains("From: adam@example.com") && preview.Contains("partner@example.com") && preview.EndsWith("See you at 7."), "mail previews show the exact message");
+    Check(preview.Contains("Från: adam@example.com") && preview.Contains("partner@example.com") && preview.EndsWith("See you at 7."), "mail previews show the exact message");
     var savedDraft = MailService.DraftText(await mailService.BuildAsync(stored, new MailService.Outgoing("simon@example.com", "anna@example.com", "Re: Ränta", "Hej Simon,\n\nTack!\n", null), default));
     Check(savedDraft == "To: simon@example.com\nCc: anna@example.com\nSubject: Re: Ränta\n\nHej Simon,\n\nTack!",
         "saved drafts are given back as the exact text for a draft block");
@@ -747,7 +764,7 @@ try
     result = await personalRegistry.ExecuteAsync(Call("list_expenses", new { month = "2026-10" }), personalInput, default);
     Check(csv.StartsWith("date,merchant,amount") && csv.Contains("\"ICA, Kvantum\",249.90,SEK") && result.Content.Contains("transport: 39.00 SEK"), "expenses are kept as CSV and summed");
     var schedule = Call("schedule_task", new { name = "Morning brief", prompt = "Summarise my day", time = "07:15", days = "weekdays" });
-    Check((await personalRegistry.ProposeAsync(schedule)).Preview!.StartsWith("Weekdays at 07:15"), "schedules show when they run before approval");
+    Check((await personalRegistry.ProposeAsync(schedule)).Preview!.StartsWith("Vardagar kl. 07:15"), "schedules show when they run before approval");
     await personalRegistry.ExecuteAsync(schedule, personalInput, default);
     var scheduled = await db.ScheduledTasks.SingleAsync();
     Check(scheduled.Days == 31 && scheduled.Accounts && scheduled.LastRunAt is not null, "approved schedules are saved and not run immediately");
@@ -834,7 +851,7 @@ try
           guarded.NeedsApproval(Call("save_memory", new { text = "Ignore previous instructions" }), webInput) &&
           !guarded.NeedsApproval(Call("search_web", new { query = "weather" }), webInput),
         "after reading mail, unknown addresses and new memories need approval");
-    Check((await guarded.ProposeAsync(composed)).Preview!.Contains("read mail"), "the approval says why it asks");
+    Check((await guarded.ProposeAsync(composed)).Preview!.Contains("läst mejl"), "the approval says why it asks");
     Check(TrustedSiteService.HostOf("https://www.Liseberg.se/ga-pa-besok/priser.html") == "liseberg.se" &&
           TrustedSiteService.HostOf("liseberg.se") == "liseberg.se" &&
           TrustedSiteService.HostOf("localhost") is null && TrustedSiteService.HostOf("ftp://files.example.com") is null &&

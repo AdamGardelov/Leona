@@ -10,6 +10,8 @@ public static class ConversationEndpoints
     {
         var group = app.MapGroup("/api/conversations");
         group.MapGet("", ListAsync);
+        group.MapGet("/search", async (string? q, ConversationService conversations, CancellationToken ct) =>
+            Results.Ok(await conversations.SearchAsync(q ?? "", 20, ct)));
         group.MapDelete("/{id:int}", DeleteAsync);
         group.MapPost("", CreateAsync).WithInputErrors();
         group.MapPatch("/{id:int}", UpdateAsync).WithInputErrors();

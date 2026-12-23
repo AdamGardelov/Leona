@@ -12,6 +12,7 @@ import {
   type MailItem,
   errorText,
 } from './api';
+import { serverText } from './serverText';
 import { describeStep } from './steps';
 
 export type TimelineItem = {
@@ -58,6 +59,13 @@ export function rememberedRun() {
   }
 }
 
+const runLabels: Record<string, string> = {
+  completed: 'Svaret är klart',
+  cancelled: 'Stoppat',
+  interrupted: 'Avbrutet',
+  failed: 'Misslyckades',
+};
+
 function stepState(status: string): TimelineItem['state'] {
   if (status === 'completed') {
     return 'done';
@@ -65,7 +73,14 @@ function stepState(status: string): TimelineItem['state'] {
   return status === 'failed' ? 'failed' : 'warning';
 }
 
-// Follows one persisted run over SSE and turns its events into reply text, tool steps and a timeline.
+// Text arrives in bursts; it is shown at an even pace instead, always a little faster the more there is, so it
+// never falls more than a moment behind. A long stretch at once is a reload catching up and shows directly.
+const paintEvery = 32;
+const catchUp = 600;
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Follows one persisted run over SSE and turns its events into reply text, tool steps and a timeline. Only the
+// chat on screen is followed; runs in other chats go on by themselves on the server.
 export function useRun(options: Options) {
   const [busy, setBusy] = useState(true);
   const [runId, setRunId] = useState<string | null>(null);
@@ -78,13 +93,71 @@ export function useRun(options: Options) {
   const version = useRef(0);
   const latest = useRef(options);
   latest.current = options;
+  const waiting = useRef('');
+  const timer = useRef<number | null>(null);
 
   useEffect(() => {
+    // Timers run slowly in the background, so nothing is held back there.
+    const onHide = () => {
+      if (document.hidden) {
+        showAll();
+      }
+    };
+    document.addEventListener('visibilitychange', onHide);
     return () => {
-      version.current++;
-      source.current?.close();
+      document.removeEventListener('visibilitychange', onHide);
+      detach();
     };
   }, []);
+
+  function appendText(text: string) {
+    updateReply((m) => ({ ...m, content: m.content + text }));
+  }
+
+  function showAll() {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (waiting.current) {
+      const text = waiting.current;
+      waiting.current = '';
+      appendText(text);
+    }
+  }
+
+  function paint() {
+    timer.current = null;
+    let size = Math.max(2, Math.ceil(waiting.current.length / 8));
+    // Never between the two halves of an emoji.
+    const last = waiting.current.charCodeAt(size - 1);
+    if (last >= 0xd800 && last < 0xdc00) {
+      size++;
+    }
+    const text = waiting.current.slice(0, size);
+    waiting.current = waiting.current.slice(size);
+    appendText(text);
+    if (waiting.current) {
+      timer.current = window.setTimeout(paint, paintEvery);
+    }
+  }
+
+  function receiveText(text: string) {
+    waiting.current += text;
+    if (document.hidden || waiting.current.length > catchUp || calm()) {
+      showAll();
+    } else {
+      timer.current ??= window.setTimeout(paint, 0);
+    }
+  }
+
+  // Resolves when the text received so far is on screen.
+  async function allShown() {
+    for (let i = 0; i < 20 && waiting.current; i++) {
+      await new Promise((resolve) => window.setTimeout(resolve, 40));
+    }
+    showAll();
+  }
 
   function reset() {
     setUsage(null);
@@ -126,7 +199,7 @@ export function useRun(options: Options) {
   function handle(event: RunEvent, key: string, run: AgentRun) {
     switch (event.type) {
       case 'content':
-        updateReply((m) => ({ ...m, content: m.content + (event.text ?? '') }));
+        receiveText(event.text ?? '');
         break;
       case 'thinking':
         updateReply((m) => ({ ...m, thinking: (m.thinking ?? '') + (event.text ?? '') }));
@@ -152,7 +225,7 @@ export function useRun(options: Options) {
         }));
         break;
       case 'status':
-        upsertTimeline({ key, text: event.text ?? '', state: 'info' });
+        upsertTimeline({ key, text: serverText(event.text ?? ''), state: 'info' });
         break;
       case 'tool_started': {
         const step: ToolStep = {
@@ -200,74 +273,84 @@ export function useRun(options: Options) {
         }
         updateStep(event.id, {
           status,
-          summary: event.text,
+          summary: event.text && serverText(event.text),
           sources: event.sources,
           durationMs: event.durationMs,
           drafts: Array.isArray(drafts) ? drafts.map(String) : undefined,
           mails: Array.isArray(mails) && mails.length > 0 ? (mails as MailItem[]) : undefined,
         });
         patchTimeline(event.id, (i) => ({
-          text: event.text ? `${i.text.split(' · ')[0]} · ${event.text}` : i.text,
+          text: event.text ? `${i.text.split(' · ')[0]} · ${serverText(event.text)}` : i.text,
           state: stepState(status),
         }));
         break;
       }
       case 'truncated':
         updateReply((m) => ({ ...m, truncated: true }));
-        upsertTimeline({ key, text: event.text ?? 'Answer truncated', state: 'warning' });
+        upsertTimeline({
+          key,
+          text: serverText(event.text ?? 'Svaret kortades'),
+          state: 'warning',
+        });
         break;
       case 'error':
-        latest.current.setError(event.text ?? 'The run failed.');
-        upsertTimeline({ key, text: event.text ?? 'Error', state: 'failed' });
+        latest.current.setError(serverText(event.text ?? 'Svaret misslyckades.'));
+        upsertTimeline({ key, text: serverText(event.text ?? 'Fel'), state: 'failed' });
         break;
       case 'title':
-        upsertTimeline({ key, text: `Named “${event.text}”`, state: 'info' });
+        upsertTimeline({ key, text: `Döpte chatten till ”${event.text}”`, state: 'info' });
         latest.current.onTitle();
         break;
       case 'run_finished':
-        finish(run, event);
+        void finish(run, event);
         upsertTimeline({
           key,
-          text: `Run ${event.status}`,
+          text: runLabels[event.status ?? ''] ?? 'Klart',
           state: event.status === 'completed' ? 'done' : 'warning',
         });
         break;
     }
   }
 
-  function finish(run: AgentRun, event: RunEvent) {
+  async function finish(run: AgentRun, event: RunEvent) {
     const current = version.current;
     source.current?.close();
     setApproval(null);
     setRunId(null);
     if (event.status === 'interrupted' || event.status === 'failed') {
       latest.current.setError(
-        event.text ?? `Run ${event.status}. Unfinished actions were not replayed.`,
+        event.text
+          ? serverText(event.text)
+          : 'Svaret avbröts. Det som inte hann bli klart görs inte om av sig självt.',
       );
     }
     if (rememberedRun() === run.id) {
       rememberRun(null);
     }
-    void api<Message[]>(`/conversations/${run.conversationId}/messages`)
-      .then((saved) => {
-        if (current === version.current) {
-          latest.current.onFinished(run, saved);
-        }
-      })
-      .catch((e) => {
-        latest.current.setError(errorText(e));
-        latest.current.onFinished(run, null);
-      })
-      .finally(() => {
-        if (current === version.current) {
-          setBusy(false);
-        }
-      });
+    let saved: Message[] | null = null;
+    let problem = '';
+    try {
+      [saved] = await Promise.all([
+        api<Message[]>(`/conversations/${run.conversationId}/messages`),
+        allShown(),
+      ]);
+    } catch (e) {
+      problem = errorText(e);
+    }
+    // Another chat may have been opened meanwhile.
+    if (current !== version.current) {
+      return;
+    }
+    if (problem) {
+      latest.current.setError(problem);
+    }
+    latest.current.onFinished(run, saved);
+    setBusy(false);
   }
 
   async function watch(run: AgentRun) {
-    const current = ++version.current;
-    source.current?.close();
+    detach();
+    const current = version.current;
     setBusy(true);
     setRunId(run.id);
     setLastRunId(run.id);
@@ -294,9 +377,7 @@ export function useRun(options: Options) {
     };
     events.onerror = () => {
       if (current === version.current && events.readyState !== EventSource.CLOSED) {
-        latest.current.setError(
-          'Connection lost. Reconnecting; the run continues on your computer.',
-        );
+        latest.current.setError('Anslutningen bröts. Återansluter; svaret fortsätter på datorn.');
       }
     };
     events.onmessage = (message) => {
@@ -314,7 +395,7 @@ export function useRun(options: Options) {
     }
     try {
       await send(`/runs/${runId}/cancel`, 'POST');
-      upsertTimeline({ key: 'stopping', text: 'Stopping…', state: 'info' });
+      upsertTimeline({ key: 'stopping', text: 'Stoppar …', state: 'info' });
     } catch (e) {
       latest.current.setError(errorText(e));
     }
@@ -336,10 +417,24 @@ export function useRun(options: Options) {
     }
   }
 
-  // Leaves the current run without cancelling it, for example after the conversation is closed.
   function detach() {
     version.current++;
     source.current?.close();
+    source.current = null;
+    waiting.current = '';
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }
+
+  // Stops following the run without cancelling it, when another chat is opened.
+  function leave() {
+    detach();
+    setBusy(false);
+    setRunId(null);
+    setLastRunId(null);
+    reset();
   }
 
   return {
@@ -355,7 +450,6 @@ export function useRun(options: Options) {
     watch,
     stop,
     decide,
-    reset,
-    detach,
+    leave,
   };
 }

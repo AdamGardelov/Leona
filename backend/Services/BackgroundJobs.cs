@@ -76,7 +76,7 @@ public sealed partial class SchedulerService(
         if (model.Length == 0)
         {
             await notifications.NotifyAsync(task.ProfileId, task.Name,
-                "No model is installed, so the task could not run.", null, ct);
+                "Uppgiften kunde inte köras: ingen modell är installerad.", null, ct);
             return false;
         }
 
@@ -104,8 +104,8 @@ public sealed partial class SchedulerService(
                 if (status == RunStatus.AwaitingApproval && !askedForApproval)
                 {
                     askedForApproval = true;
-                    await notifications.NotifyAsync(profileId, $"{name} needs your approval",
-                        "Open Leona to approve or decline.", url, ct);
+                    await notifications.NotifyAsync(profileId, $"{name} behöver ditt godkännande",
+                        "Öppna Leona för att godkänna eller neka.", url, ct);
                 }
 
                 if (status is null || RunStatus.IsActive(status))
@@ -131,7 +131,7 @@ public sealed partial class SchedulerService(
                 }
                 else
                 {
-                    await notifications.NotifyAsync(profileId, $"{name} {status}", "Open the conversation for details.",
+                    await notifications.NotifyAsync(profileId, $"{name} blev inte klar", "Öppna chatten för att se vad som hände.",
                         url, ct);
                 }
 
@@ -256,7 +256,7 @@ public sealed class WatchService(
             {
                 watch.LastChangedAt = DateTime.UtcNow;
                 await notifications.NotifyAsync(watch.ProfileId, watch.Name,
-                    watch.Below is { } below ? $"{value}\nBelow {below:0.##} now." : $"Changed: {value}", watch.Url, ct);
+                    watch.Below is { } below ? $"{value}\nNu under {below:0.##}." : $"Ändrat: {value}", watch.Url, ct);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

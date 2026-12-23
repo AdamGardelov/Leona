@@ -1,12 +1,14 @@
 import { memo, useRef, useState, type MutableRefObject } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import type { AttachmentRef, Message, ToolStep } from '../api';
 import { describeSize, docBadge } from '../attachments';
-import { CodeBlock, CopyButton, DraftCard, labelActivities, MailStepCard } from './CodeBlock';
+import { CopyButton, DraftCard, MailStepCard } from './CodeBlock';
 import { ImageViewerProvider, useOpenImage } from './ImageViewer';
 import { MailList } from './MailList';
+import { Markdown } from './Markdown';
+import { Popover } from './Popover';
 import { Icon, Mark, type IconName } from '../icons';
+import { modelLabel } from '../models';
+import { serverText } from '../serverText';
 import { describeStep, statusLabels } from '../steps';
 import { seconds } from '../format';
 
@@ -36,7 +38,9 @@ function Step({ step }: { step: ToolStep }) {
           statusIcon && <Icon name={statusIcon} size={14} />
         )}
         <span>
-          {step.status === 'completed' && step.summary ? step.summary : statusLabels[step.status]}
+          {step.status === 'completed' && step.summary
+            ? serverText(step.summary)
+            : statusLabels[step.status]}
           {step.durationMs !== undefined && step.durationMs >= 1000 && (
             <> · {seconds(step.durationMs)}</>
           )}
@@ -56,7 +60,7 @@ function MessageAttachments({ attachments }: { attachments: AttachmentRef[] }) {
             type="button"
             key={a.id}
             className="message-image"
-            aria-label={`Open ${a.name}`}
+            aria-label={`Öppna ${a.name}`}
             onClick={() => openImage(a)}
           >
             <img src={`/api/uploads/${a.id}`} alt={a.name} loading="lazy" />
@@ -80,32 +84,6 @@ function MessageAttachments({ attachments }: { attachments: AttachmentRef[] }) {
     </div>
   );
 }
-
-// Fenced code becomes a labelled block with a copy button; draft blocks become a message card.
-const markdownComponents: Components = {
-  img: () => null,
-  a: ({ children, href }) => (
-    <a href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-    </a>
-  ),
-  pre: ({ node, children }) => {
-    const code = node?.children[0];
-    if (code?.type !== 'element' || code.tagName !== 'code') {
-      return <pre>{children}</pre>;
-    }
-    const classes = code.properties.className;
-    const language = Array.isArray(classes)
-      ? (classes
-          .map(String)
-          .find((c) => c.startsWith('language-'))
-          ?.slice(9) ?? '')
-      : '';
-    const text = code.children.map((child) => (child.type === 'text' ? child.value : '')).join('');
-    return <CodeBlock lang={language} code={text.replace(/\n$/, '')} />;
-  },
-};
-const remarkPlugins = [remarkGfm];
 
 type ThreadProps = {
   messages: Message[];
@@ -151,29 +129,7 @@ const Reply = memo(function Reply({
   handlers,
 }: ReplyProps) {
   const canAct = isLast && !busy;
-  const actions = [
-    {
-      shown: canAct,
-      icon: 'regenerate' as IconName,
-      label: 'Regenerate answer',
-      title: 'Regenerate',
-      onClick: () => handlers.current.onRegenerate(m),
-    },
-    {
-      shown: canAct && canSaveSkill,
-      icon: 'bolt' as IconName,
-      label: 'Save as skill',
-      title: 'Save as skill',
-      onClick: () => handlers.current.onSaveSkill?.(),
-    },
-    {
-      shown: canAct && canInspect,
-      icon: 'inspect' as IconName,
-      label: 'Inspect run',
-      title: 'Inspect run',
-      onClick: () => handlers.current.onInspect?.(),
-    },
-  ].filter((a) => a.shown);
+  const canMore = canAct && (canSaveSkill || canInspect);
   // The skill a reply followed is shown by its name next to the model, not as a step.
   const skill = m.tools?.find((step) => step.name === 'use_skill');
   const skillName = typeof skill?.arguments.name === 'string' ? skill.arguments.name : '';
@@ -183,17 +139,21 @@ const Reply = memo(function Reply({
       <div className="label">
         <Mark size={16} />
         Leona
-        {m.model && <span className="label-model">{m.model}</span>}
+        {m.model && (
+          <span className="label-model" title={m.model}>
+            {modelLabel(m.model)}
+          </span>
+        )}
         {skillName && (
-          <span className="label-skill" title={`Followed the skill “${skillName}”`}>
+          <span className="label-skill" title={`Följde färdigheten ”${skillName}”`}>
             <Icon name="bolt" size={12} />
-            <span className="visually-hidden">Skill:</span>
+            <span className="visually-hidden">Färdighet:</span>
             <span className="label-skill-name">{skillName}</span>
           </span>
         )}
       </div>
       {steps.length > 0 && (
-        <ol className="tool-steps" aria-label="Tool steps">
+        <ol className="tool-steps" aria-label="Steg">
           {steps.map((step, i) => (
             <Step key={step.id ?? i} step={step} />
           ))}
@@ -213,7 +173,7 @@ const Reply = memo(function Reply({
             <DraftCard
               key={`${step.id ?? i}-${n}`}
               text={draft}
-              title={step.name === 'mail_draft' ? 'Email draft · saved in Drafts' : 'Email draft'}
+              title={step.name === 'mail_draft' ? 'Mejlutkast · sparat i Utkast' : 'Mejlutkast'}
             />
           ))
         ),
@@ -221,29 +181,27 @@ const Reply = memo(function Reply({
       {live && !m.content && (
         <div className="step" role="status">
           <span className="pulse" />
-          {status ?? 'Working…'}
+          {status ?? 'Arbetar …'}
         </div>
       )}
       {m.thinking && (
         <details>
-          <summary>Thinking</summary>
+          <summary>Så tänkte Leona</summary>
           <p>{m.thinking}</p>
         </details>
       )}
       {(m.content || !busy) && (
         <div className="markdown">
-          <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents}>
-            {m.content ? labelActivities(m.content) : 'No answer received.'}
-          </ReactMarkdown>
+          <Markdown text={m.content || 'Inget svar kom.'} />
         </div>
       )}
       {m.truncated && (
         <div className="notice warning" role="note">
           <Icon name="alert" size={15} />
-          <span>The answer hit the output limit and may end mid-sentence.</span>
+          <span>Svaret nådde längdgränsen och kan sluta mitt i en mening.</span>
           {canAct && (
             <button className="link-button" onClick={() => handlers.current.onContinue()}>
-              Continue
+              Fortsätt
             </button>
           )}
         </div>
@@ -251,10 +209,10 @@ const Reply = memo(function Reply({
       {m.complete === false && (
         <div className="notice warning" role="note">
           <Icon name="alert" size={15} />
-          <span>Response interrupted.</span>
+          <span>Svaret avbröts.</span>
           {canAct && (
             <button className="link-button" onClick={() => handlers.current.onRegenerate(m)}>
-              Retry
+              Försök igen
             </button>
           )}
         </div>
@@ -265,24 +223,61 @@ const Reply = memo(function Reply({
           {canSpeak && (
             <button
               className={speaking ? 'message-action active' : 'message-action'}
-              aria-label={speaking ? 'Stop reading' : 'Read aloud'}
-              title={speaking ? 'Stop reading' : 'Read aloud'}
+              aria-label={speaking ? 'Sluta läsa' : 'Läs upp'}
+              title={speaking ? 'Sluta läsa' : 'Läs upp'}
               onClick={() => handlers.current.onSpeak?.(index)}
             >
               <Icon name="speaker" size={15} />
             </button>
           )}
-          {actions.map((action) => (
+          {canAct && (
             <button
-              key={action.label}
               className="message-action"
-              aria-label={action.label}
-              title={action.title}
-              onClick={action.onClick}
+              aria-label="Svara på nytt"
+              title="Svara på nytt"
+              onClick={() => handlers.current.onRegenerate(m)}
             >
-              <Icon name={action.icon} size={15} />
+              <Icon name="regenerate" size={15} />
             </button>
-          ))}
+          )}
+          {canMore && (
+            <Popover
+              label="Mer"
+              buttonClass="message-action"
+              button={<Icon name="more" size={15} />}
+            >
+              {(close) => (
+                <>
+                  {canSaveSkill && (
+                    <button
+                      type="button"
+                      className="popover-item"
+                      onClick={() => {
+                        close();
+                        handlers.current.onSaveSkill?.();
+                      }}
+                    >
+                      <Icon name="bolt" size={16} />
+                      Spara som färdighet
+                    </button>
+                  )}
+                  {canInspect && (
+                    <button
+                      type="button"
+                      className="popover-item"
+                      onClick={() => {
+                        close();
+                        handlers.current.onInspect?.();
+                      }}
+                    >
+                      <Icon name="inspect" size={16} />
+                      Visa hur svaret kom till
+                    </button>
+                  )}
+                </>
+              )}
+            </Popover>
+          )}
         </div>
       )}
     </article>
@@ -305,7 +300,7 @@ export function Thread(props: ThreadProps) {
             const live = busy && i === messages.length - 1;
             return (
               <Reply
-                key={m.id ?? `live-${i}`}
+                key={i}
                 m={m}
                 index={i}
                 busy={busy}
@@ -322,7 +317,7 @@ export function Thread(props: ThreadProps) {
           }
           const isEditing = editing === m.id && m.id !== undefined;
           return (
-            <article className="user" key={m.id ?? `live-${i}`}>
+            <article className="user" key={i}>
               {isEditing ? (
                 <form
                   className="edit-form"
@@ -335,7 +330,7 @@ export function Thread(props: ThreadProps) {
                   }}
                 >
                   <textarea
-                    aria-label="Edit message"
+                    aria-label="Redigera meddelandet"
                     value={draft}
                     rows={Math.min(8, Math.max(2, draft.split('\n').length))}
                     autoFocus
@@ -346,13 +341,13 @@ export function Thread(props: ThreadProps) {
                       }
                     }}
                   />
-                  <p>Sending replaces this message and every reply after it.</p>
+                  <p>Det här meddelandet och alla svar efter det ersätts.</p>
                   <div className="edit-actions">
                     <button type="button" className="secondary" onClick={() => setEditing(null)}>
-                      Cancel
+                      Avbryt
                     </button>
                     <button className="primary" disabled={!draft.trim()}>
-                      Send
+                      Skicka
                     </button>
                   </div>
                 </form>
@@ -366,8 +361,8 @@ export function Thread(props: ThreadProps) {
                     <div className="message-actions">
                       <button
                         className="message-action"
-                        aria-label="Edit message"
-                        title="Edit"
+                        aria-label="Redigera meddelandet"
+                        title="Redigera"
                         onClick={() => {
                           setDraft(m.content);
                           setEditing(m.id ?? null);

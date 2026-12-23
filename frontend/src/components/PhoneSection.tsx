@@ -50,22 +50,22 @@ export function PhoneSection({ open, current }: { open: boolean; current: Profil
 
   return (
     <section className="settings-section" aria-labelledby="phone-heading">
-      <h3 id="phone-heading">Phone access</h3>
+      <h3 id="phone-heading">Mobilåtkomst</h3>
       {status && !status.enabled ? (
         <p className="hint">
-          Off. Start the backend with <code>Remote:Enabled=true</code> to use Leona from devices on
-          your Wi-Fi.
+          Avstängd. Starta Leona med <code>Remote:Enabled=true</code> för att använda den från
+          enheter på ditt wifi.
         </p>
       ) : (
         <>
           <p className="hint">
-            Open {status?.addresses.join(' or ') || 'this computer’s address'} on your phone and
-            pair it with a one-time code. Traffic on the network is not encrypted, so use it on
-            Wi-Fi you trust.
+            Öppna {status?.addresses.join(' eller ') || 'datorns adress'} på telefonen och koppla
+            den med en engångskod. Trafiken på nätverket är inte krypterad, så använd ett wifi du
+            litar på.
           </p>
           {profiles.length > 1 && !pairing && (
             <div className="field">
-              <label htmlFor="pair-profile">Pair a phone for</label>
+              <label htmlFor="pair-profile">Koppla en telefon till</label>
               <select
                 id="pair-profile"
                 value={profileId ?? ''}
@@ -81,10 +81,10 @@ export function PhoneSection({ open, current }: { open: boolean; current: Profil
           )}
           {pairing ? (
             <div className="pairing">
-              <span className="pairing-code mono" aria-label="Pairing code">
+              <span className="pairing-code mono" aria-label="Kod">
                 {pairing.code}
               </span>
-              <span className="hint">Valid once, until {clock(pairing.expiresAt)}</span>
+              <span className="hint">Gäller en gång, till {clock(pairing.expiresAt)}</span>
               {pairing.links.map((link) => (
                 <a key={link} href={link} className="mono pairing-link">
                   {link}
@@ -93,7 +93,7 @@ export function PhoneSection({ open, current }: { open: boolean; current: Profil
             </div>
           ) : (
             <button type="button" className="secondary" onClick={() => void createPairing()}>
-              Create pairing code
+              Skapa kod
             </button>
           )}
           {status && status.devices.length > 0 && (
@@ -102,13 +102,14 @@ export function PhoneSection({ open, current }: { open: boolean; current: Profil
                 <li key={device.id}>
                   <span className="list-text">{device.name}</span>
                   <span className="list-path">
-                    {device.profile} · paired {new Date(device.createdAt).toLocaleDateString()}
+                    {device.profile} · kopplad{' '}
+                    {new Date(device.createdAt).toLocaleDateString('sv-SE')}
                   </span>
                   <button
                     type="button"
                     className="message-action"
-                    aria-label={`Remove ${device.name}`}
-                    title="Remove device"
+                    aria-label={`Ta bort ${device.name}`}
+                    title="Ta bort enheten"
                     onClick={() => void remove(device)}
                   >
                     <Icon name="trash" size={15} />

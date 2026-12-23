@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { errorText, type Approval } from '../api';
 import { describeSize, docBadge, documentTypes, type PendingAttachment } from '../attachments';
 import { Icon, type IconName } from '../icons';
+import { modelLabel, modelName, modelOption } from '../models';
 import { describeStep } from '../steps';
 import { record, stopSpeaking, transcribe, unlockSpeech, type Recording } from '../voice';
 import { ErrorAlert } from './ErrorAlert';
+import { Popover } from './Popover';
 import { clock } from '../format';
 
 export type Toggle = {
@@ -58,7 +60,7 @@ type ApprovalView = {
   target: string;
   facts: string[];
   body: ReactNode;
-  // The approve button's label; "Approve once" when not given.
+  // The approve button's label; "Godkänn" when not given.
   approve?: string;
 };
 
@@ -68,38 +70,45 @@ type ApprovalCopy = { title: string; facts: string[]; approve?: string; icon?: I
 // icon is the tool step's own unless given.
 const approvalCopy: Record<string, ApprovalCopy> = {
   read_page: {
-    title: 'Open this page?',
-    facts: ['Asked because this chat read untrusted content'],
+    title: 'Öppna sidan?',
+    facts: ['Frågar eftersom chatten har läst innehåll utifrån'],
   },
-  save_memory: { title: 'Remember this?', facts: ['Used in future chats'] },
+  save_memory: { title: 'Komma ihåg detta?', facts: ['Används i kommande chattar'] },
   save_skill: {
-    title: 'Save this skill?',
-    facts: ['Used for similar requests', 'Edit it under Settings › Skills'],
+    title: 'Spara färdigheten?',
+    facts: ['Används för liknande frågor', 'Ändra den under Inställningar › Färdigheter'],
   },
-  mail_send: { title: 'Send this e-mail?', facts: ['Sent now from your mailbox'], approve: 'Send' },
-  calendar_create: { title: 'Add this event?', facts: ['Added to your calendar'] },
+  mail_send: {
+    title: 'Skicka mejlet?',
+    facts: ['Skickas nu från din brevlåda'],
+    approve: 'Skicka',
+  },
+  calendar_create: { title: 'Lägga till händelsen?', facts: ['Läggs in i din kalender'] },
   calendar_update: {
-    title: 'Change this event?',
-    facts: ['Updated in your calendar', 'Refused if the event changed first'],
-    approve: 'Save change',
+    title: 'Ändra händelsen?',
+    facts: ['Uppdateras i din kalender', 'Avbryts om händelsen hinner ändras'],
+    approve: 'Spara ändringen',
   },
-  mail_manage: { title: 'Change these e-mails?', facts: ['Done in your mailbox'] },
+  mail_manage: { title: 'Ändra mejlen?', facts: ['Görs i din brevlåda'] },
   calendar_delete: {
-    title: 'Delete this event?',
-    facts: ['Removed from your calendar', 'Refused if the event changed first'],
-    approve: 'Delete',
+    title: 'Ta bort händelsen?',
+    facts: ['Tas bort från din kalender', 'Avbryts om händelsen hinner ändras'],
+    approve: 'Ta bort',
   },
-  home_action: { title: 'Control this device?', facts: ['Runs in Home Assistant'] },
-  record_expense: { title: 'Add this expense?', facts: ['Appended to the spreadsheet'] },
-  schedule_task: { title: 'Create this schedule?', facts: ['You can turn it off in Automations'] },
-  watch_page: { title: 'Watch this page?', facts: ['You can stop it in Automations'] },
+  home_action: { title: 'Styra enheten?', facts: ['Körs i Home Assistant'] },
+  record_expense: { title: 'Spara utgiften?', facts: ['Läggs till i kalkylarket'] },
+  schedule_task: {
+    title: 'Skapa schemat?',
+    facts: ['Du kan stänga av det under Automatiseringar'],
+  },
+  watch_page: { title: 'Bevaka sidan?', facts: ['Du kan sluta under Automatiseringar'] },
 };
 
 // Deleting mail only moves it to the trash, and says so.
 const trashCopy: ApprovalCopy = {
-  title: 'Move to trash?',
-  facts: ['Can be restored from the trash'],
-  approve: 'Move to trash',
+  title: 'Lägga i papperskorgen?',
+  facts: ['Går att återställa därifrån'],
+  approve: 'Lägg i papperskorgen',
   icon: 'trash',
 };
 
@@ -115,12 +124,12 @@ function describeApproval(approval: Approval): ApprovalView {
       const lines = content.split('\n').length;
       return {
         icon,
-        title: 'Leona wants to create a file',
+        title: 'Leona vill skapa en fil',
         target: folder + path,
         facts: [
-          'Creates a new file',
-          'Never overwrites',
-          `${lines} ${lines === 1 ? 'line' : 'lines'}`,
+          'Skapar en ny fil',
+          'Skriver aldrig över',
+          `${lines} ${lines === 1 ? 'rad' : 'rader'}`,
         ],
         body: <FilePreview content={content} />,
       };
@@ -128,20 +137,20 @@ function describeApproval(approval: Approval): ApprovalView {
     case 'edit_file':
       return {
         icon,
-        title: 'Leona wants to edit a file',
+        title: 'Leona vill ändra en fil',
         target: folder + path,
-        facts: ['Replaces exactly the text shown', 'Refused if the file changes first'],
+        facts: ['Ersätter exakt texten som visas', 'Avbryts om filen hinner ändras'],
         body: <DiffPreview diff={approval.preview ?? ''} />,
       };
     case 'run_command': {
       const [where, ...rest] = (approval.preview ?? '').split('\n');
       return {
         icon,
-        title: 'Leona wants to run a command',
+        title: 'Leona vill köra ett kommando',
         target: where,
-        facts: ['Runs as you, never with sudo', rest[rest.length - 1] ?? ''].filter(Boolean),
+        facts: ['Körs som du, aldrig med sudo', rest[rest.length - 1] ?? ''].filter(Boolean),
         body: <pre className="approval-preview command">{String(args.command ?? '')}</pre>,
-        approve: 'Run once',
+        approve: 'Kör en gång',
       };
     }
     default: {
@@ -159,7 +168,7 @@ function describeApproval(approval: Approval): ApprovalView {
       }
       return {
         icon: 'alert',
-        title: `Leona wants to use ${approval.toolName}`,
+        title: `Leona vill använda ${approval.toolName}`,
         target: '',
         facts: [],
         body: <pre className="approval-preview">{JSON.stringify(args, null, 2)}</pre>,
@@ -210,8 +219,8 @@ function ApprovalCard({
       {view.body}
       <div className="approval-actions">
         <span>
-          Single-use approval
-          {approval.expiresAt && ` · expires ${clock(approval.expiresAt)}`}
+          Gäller en gång
+          {approval.expiresAt && ` · till ${clock(approval.expiresAt)}`}
         </span>
         <button
           type="button"
@@ -219,17 +228,17 @@ function ApprovalCard({
           disabled={deciding}
           onClick={() => onDecide(false)}
         >
-          Decline
+          Neka
         </button>
         {site && (
           <button
             type="button"
             className="secondary always"
             disabled={deciding}
-            title={`Open pages on ${site} without asking. Remove it under Settings › Trusted sites.`}
+            title={`Öppna sidor på ${site} utan att fråga. Ändra under Inställningar › Betrodda webbplatser.`}
             onClick={() => onDecide(true, true)}
           >
-            Always allow {site}
+            Tillåt alltid {site}
           </button>
         )}
         <button
@@ -239,7 +248,7 @@ function ApprovalCard({
           onClick={() => onDecide(true)}
         >
           <Icon name="check" />
-          {view.approve ?? 'Approve once'}
+          {view.approve ?? 'Godkänn'}
         </button>
       </div>
     </section>
@@ -248,7 +257,6 @@ function ApprovalCard({
 
 type AttachSheetProps = {
   open: boolean;
-  busy: boolean;
   toggles: Toggle[];
   models: string[];
   model: string;
@@ -266,9 +274,9 @@ const attachSources: {
   capture?: 'environment';
   multiple?: boolean;
 }[] = [
-  { icon: 'camera', label: 'Camera', accept: 'image/*', capture: 'environment' },
-  { icon: 'image', label: 'Photos', accept: 'image/*', multiple: true },
-  { icon: 'paperclip', label: 'Files', accept: `${documentTypes},image/*`, multiple: true },
+  { icon: 'camera', label: 'Kamera', accept: 'image/*', capture: 'environment' },
+  { icon: 'image', label: 'Bilder', accept: 'image/*', multiple: true },
+  { icon: 'paperclip', label: 'Filer', accept: `${documentTypes},image/*`, multiple: true },
 ];
 
 function AttachTile({
@@ -328,7 +336,12 @@ export function AttachSheet(props: AttachSheetProps) {
   return (
     <>
       <div className="sheet-backdrop" onClick={props.onClose} />
-      <section className="bottom-sheet" role="dialog" aria-modal="true" aria-label="Add to message">
+      <section
+        className="bottom-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Lägg till i meddelandet"
+      >
         <span className="sheet-handle" aria-hidden="true" />
         <div className="attach-tiles">
           {attachSources.map((source) => (
@@ -336,18 +349,20 @@ export function AttachSheet(props: AttachSheetProps) {
           ))}
         </div>
         <label className="sheet-model">
-          <span>Model</span>
+          <span>Modell</span>
           <select
             value={props.model}
-            disabled={props.busy || !props.models.length}
+            disabled={!props.models.length}
             onChange={(e) => props.setModel(e.target.value)}
           >
             {props.models.map((name) => (
-              <option key={name}>{name}</option>
+              <option key={name} value={name}>
+                {modelOption(name)}
+              </option>
             ))}
           </select>
         </label>
-        <h2 className="label">Tools for this message</h2>
+        <h2 className="label">Verktyg</h2>
         <div className="switch-list">
           {props.toggles.map((t) => (
             <button
@@ -355,7 +370,7 @@ export function AttachSheet(props: AttachSheetProps) {
               key={t.label}
               role="switch"
               aria-checked={t.on && t.supported}
-              disabled={props.busy || !t.supported}
+              disabled={!t.supported}
               className="switch-row"
               onClick={() => t.set(!t.on)}
             >
@@ -364,14 +379,14 @@ export function AttachSheet(props: AttachSheetProps) {
               </span>
               <span className="switch-text">
                 <b>{t.label}</b>
-                <small>{t.supported ? t.hint : 'Not supported by this model'}</small>
+                <small>{t.supported ? t.hint : unsupported}</small>
               </span>
               <span className="switch" aria-hidden="true" />
             </button>
           ))}
         </div>
         <button type="button" className="primary sheet-done" onClick={props.onClose}>
-          Done
+          Klar
         </button>
       </section>
     </>
@@ -389,7 +404,7 @@ function AttachmentStrip({
     return null;
   }
   return (
-    <ul className="attachment-strip" aria-label="Attachments">
+    <ul className="attachment-strip" aria-label="Bilagor">
       {attachments.map((a) => (
         <li key={a.key} className={`attachment ${a.kind} ${a.status}`} title={a.error ?? a.name}>
           {a.kind === 'image' && a.previewUrl ? (
@@ -399,15 +414,15 @@ function AttachmentStrip({
               <span className="doc-badge">{docBadge(a.name)}</span>
               <span className="doc-text">
                 <b>{a.name}</b>
-                <small>{a.status === 'error' ? 'Failed' : describeSize(a.size)}</small>
+                <small>{a.status === 'error' ? 'Misslyckades' : describeSize(a.size)}</small>
               </span>
             </span>
           )}
-          {a.status === 'uploading' && <span className="attachment-busy" aria-label="Uploading" />}
+          {a.status === 'uploading' && <span className="attachment-busy" aria-label="Laddar upp" />}
           <button
             type="button"
             className="attachment-remove"
-            aria-label={`Remove ${a.name}`}
+            aria-label={`Ta bort ${a.name}`}
             onClick={() => onRemove(a.key)}
           >
             <Icon name="close" size={12} />
@@ -421,6 +436,11 @@ function AttachmentStrip({
 type ComposerProps = {
   text: string;
   setText: (text: string) => void;
+  models: string[];
+  model: string;
+  setModel: (model: string) => void;
+  // Reads the list again as the menu opens, so a model installed meanwhile is there.
+  onOpenModels: () => void;
   busy: boolean;
   disabled: boolean;
   canSend: boolean;
@@ -445,9 +465,10 @@ type ComposerProps = {
   onVoice: (text: string) => void;
 };
 
+const unsupported = 'Stöds inte av modellen';
+
 type QueuedMessage = { key: number; text: string };
 
-const phone = () => window.matchMedia('(max-width: 650px)').matches;
 const touch = () => window.matchMedia('(pointer: coarse)').matches;
 
 export function Composer(props: ComposerProps) {
@@ -487,7 +508,7 @@ export function Composer(props: ComposerProps) {
       );
       setListening('recording');
     } catch {
-      setVoiceError('Leona could not use the microphone. Allow it in the browser settings.');
+      setVoiceError('Leona kommer inte åt mikrofonen. Tillåt den i webbläsarens inställningar.');
       setListening('idle');
     }
   }
@@ -505,7 +526,7 @@ export function Composer(props: ComposerProps) {
       if (text) {
         props.onVoice(text);
       } else {
-        setVoiceError('Leona heard nothing. Hold the phone closer and try again.');
+        setVoiceError('Leona hörde inget. Prova igen lite närmare mikrofonen.');
       }
     } catch (e) {
       setVoiceError(errorText(e));
@@ -568,19 +589,19 @@ export function Composer(props: ComposerProps) {
       )}
       <ErrorAlert error={props.error} />
       {props.queued.length > 0 && (
-        <ul className="queue" aria-label="Waiting to be sent">
+        <ul className="queue" aria-label="Väntar på att skickas">
           {props.queued.map((item) => (
             <li key={item.key}>
               <Icon name="clock" size={14} />
-              <span className="queue-text">{item.text || 'Attachments'}</span>
+              <span className="queue-text">{item.text || 'Bilagor'}</span>
               {props.busy ? (
-                <span className="queue-when">Next</span>
+                <span className="queue-when">Skickas sedan</span>
               ) : (
                 <button
                   type="button"
                   className="message-action"
-                  aria-label={`Send now: ${item.text}`}
-                  title="Send now"
+                  aria-label={`Skicka nu: ${item.text}`}
+                  title="Skicka nu"
                   onClick={() => props.onSendQueued(item)}
                 >
                   <Icon name="send" size={15} />
@@ -589,8 +610,8 @@ export function Composer(props: ComposerProps) {
               <button
                 type="button"
                 className="message-action"
-                aria-label={`Remove from the queue: ${item.text}`}
-                title="Remove"
+                aria-label={`Ta bort ur kön: ${item.text}`}
+                title="Ta bort"
                 onClick={() => props.onRemoveQueued(item)}
               >
                 <Icon name="close" size={15} />
@@ -608,8 +629,8 @@ export function Composer(props: ComposerProps) {
         <AttachmentStrip attachments={props.attachments} onRemove={props.onRemoveAttachment} />
         <textarea
           ref={field}
-          aria-label="Message"
-          placeholder={props.busy ? 'Write your next message…' : 'Message Leona…'}
+          aria-label="Meddelande"
+          placeholder={props.busy ? 'Skriv nästa meddelande' : 'Fråga Leona'}
           rows={1}
           value={props.text}
           disabled={props.disabled}
@@ -640,10 +661,10 @@ export function Composer(props: ComposerProps) {
                   style={{ transform: `scale(${1 + Math.min(level * 4, 0.8)})` }}
                 />
                 <span>
-                  Listening… {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+                  Lyssnar … {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
                 </span>
                 <button type="button" className="link-button" onClick={cancelListening}>
-                  Cancel
+                  Avbryt
                 </button>
                 <button
                   type="button"
@@ -651,13 +672,13 @@ export function Composer(props: ComposerProps) {
                   onClick={() => void finishListening()}
                 >
                   <Icon name="check" size={16} />
-                  Done
+                  Klar
                 </button>
               </>
             ) : (
               <>
                 <span className="pulse" />
-                <span>Turning speech into text…</span>
+                <span>Gör om tal till text …</span>
               </>
             )}
           </div>
@@ -673,14 +694,55 @@ export function Composer(props: ComposerProps) {
         <div className="controls">
           <button
             type="button"
-            className="attach-button"
-            aria-label={phone() ? 'Add photos, files or tools' : 'Attach files'}
-            title="Attach images or documents"
+            className="attach-button mobile-only"
+            aria-label="Lägg till bilder, filer eller verktyg"
             disabled={props.disabled}
-            onClick={() => (phone() ? props.onOpenSheet() : picker.current?.click())}
+            onClick={props.onOpenSheet}
           >
-            <Icon name={phone() ? 'plus' : 'paperclip'} size={18} />
+            <Icon name="plus" size={18} />
           </button>
+          <Popover
+            className="desktop-only"
+            label="Lägg till filer eller verktyg"
+            buttonClass="attach-button"
+            button={<Icon name="plus" size={18} />}
+            disabled={props.disabled}
+          >
+            {(close) => (
+              <>
+                <button
+                  type="button"
+                  className="popover-item"
+                  onClick={() => {
+                    close();
+                    picker.current?.click();
+                  }}
+                >
+                  <Icon name="paperclip" size={16} />
+                  Bifoga filer
+                </button>
+                <hr />
+                {props.toggles.map((t) => (
+                  <button
+                    type="button"
+                    key={t.label}
+                    role="switch"
+                    aria-checked={t.on && t.supported}
+                    className="popover-item"
+                    disabled={!t.supported}
+                    onClick={() => t.set(!t.on)}
+                  >
+                    <Icon name={t.icon} size={16} />
+                    <span className="popover-text">
+                      {t.label}
+                      <small>{t.supported ? t.hint : unsupported}</small>
+                    </span>
+                    <span className="switch" aria-hidden="true" />
+                  </button>
+                ))}
+              </>
+            )}
+          </Popover>
           <input
             ref={picker}
             type="file"
@@ -694,41 +756,64 @@ export function Composer(props: ComposerProps) {
               }
             }}
           />
-          {props.toggles.map((t) => (
-            <button
-              type="button"
-              key={t.label}
-              className="chip desktop-only"
-              aria-pressed={t.on && t.supported}
-              disabled={!t.supported}
-              title={t.supported ? t.hint : 'Not supported by this model'}
-              onClick={() => t.set(!t.on)}
-            >
-              <Icon name={t.icon} size={14} />
-              {t.label}
-            </button>
-          ))}
           {active.map((t) => (
             <button
               type="button"
               key={t.label}
-              className={
-                active.length >= 3 ? 'tool-pill mobile-only compact' : 'tool-pill mobile-only'
-              }
-              aria-label={`${t.label} on. Turn off`}
-              title={t.label}
+              className={active.length >= 3 ? 'tool-pill compact' : 'tool-pill'}
+              aria-label={`${t.label} är på. Stäng av`}
+              title={`${t.label}: stäng av`}
               onClick={() => t.set(false)}
             >
-              <Icon name={t.icon} size={13} />
+              <Icon name={t.icon} size={14} />
               <span className="tool-pill-label">{t.label}</span>
+              <Icon name="close" size={12} />
             </button>
           ))}
+          <span className="controls-space" />
+          {props.models.length > 0 && (
+            <Popover
+              className="desktop-only"
+              align="end"
+              label={`Modell: ${modelLabel(props.model)}`}
+              title={props.model}
+              buttonClass="model-button"
+              button={
+                <>
+                  <span>{modelLabel(props.model)}</span>
+                  <Icon name="chevronDown" size={14} />
+                </>
+              }
+              onOpen={props.onOpenModels}
+            >
+              {(close) =>
+                props.models.map((name) => (
+                  <button
+                    type="button"
+                    key={name}
+                    className="popover-item"
+                    aria-pressed={name === props.model}
+                    onClick={() => {
+                      props.setModel(name);
+                      close();
+                    }}
+                  >
+                    <span className="popover-text">
+                      {modelLabel(name)}
+                      <small>{modelLabel(name) === modelName(name) ? name : modelName(name)}</small>
+                    </span>
+                    {name === props.model && <Icon name="check" size={16} />}
+                  </button>
+                ))
+              }
+            </Popover>
+          )}
           {props.voice !== null && listening === 'idle' && (
             <button
               type="button"
               className="mic"
-              aria-label="Speak"
-              title={props.voice === true ? 'Speak your message' : props.voice}
+              aria-label="Tala"
+              title={props.voice === true ? 'Tala in ditt meddelande' : props.voice}
               disabled={props.disabled}
               onClick={() =>
                 props.voice === true ? void startListening() : setVoiceError(String(props.voice))
@@ -743,19 +828,19 @@ export function Composer(props: ComposerProps) {
               className="stop"
               onClick={props.onStop}
               disabled={!props.canStop}
-              aria-label="Stop"
+              aria-label="Stoppa"
+              title="Stoppa"
             >
               <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" />
               </svg>
-              <span className="stop-label">Stop</span>
             </button>
           )}
           {(!props.busy || props.canSend) && (
             <button
               className={props.busy ? 'send queue-send' : 'send'}
-              aria-label={props.busy ? 'Send when Leona is done' : 'Send'}
-              title={props.busy ? 'Send when Leona is done' : undefined}
+              aria-label={props.busy ? 'Skicka när Leona är klar' : 'Skicka'}
+              title={props.busy ? 'Skicka när Leona är klar' : undefined}
               disabled={!props.canSend}
             >
               <Icon name="send" size={18} />
@@ -764,7 +849,7 @@ export function Composer(props: ComposerProps) {
         </div>
       </form>
       <div className="footer">
-        Local model · Enter to send · Shift + Enter for a new line · Paste or drop files to attach
+        Leona körs på din egen dator och kan göra fel. Kontrollera det som är viktigt.
       </div>
     </div>
   );

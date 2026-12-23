@@ -118,7 +118,7 @@ public static class RunEndpoints
                 await context.Response.Body.FlushAsync(ct);
                 if (events.Count < 256 && (status is null || !RunStatus.IsActive(status)))
                     return;
-                await Task.Delay(300, ct);
+                await Task.Delay(100, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

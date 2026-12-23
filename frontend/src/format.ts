@@ -2,7 +2,7 @@
 
 // A weekday and time, such as "tis 14:30", for schedules and notifications.
 export function weekdayTime(value: string) {
-  return new Date(value).toLocaleString([], {
+  return new Date(value).toLocaleString('sv-SE', {
     weekday: 'short',
     hour: '2-digit',
     minute: '2-digit',
@@ -10,9 +10,9 @@ export function weekdayTime(value: string) {
 }
 
 export function clock(value: string | Date) {
-  return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(value).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
 }
 
 export function seconds(ms: number) {
-  return `${(ms / 1000).toFixed(1)} s`;
+  return `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
 }

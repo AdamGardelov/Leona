@@ -13,12 +13,12 @@ function base64UrlToBytes(value: string) {
 // Web Push needs a secure page (HTTPS or localhost), a service worker and, on iPhone, Leona added to the home screen.
 function pushSupport() {
   if (!window.isSecureContext) {
-    return 'Push needs HTTPS. Open Leona through Tailscale (https://…ts.net) to turn it on.';
+    return 'Aviseringar kräver HTTPS. Öppna Leona via Tailscale (https://…ts.net) för att slå på dem.';
   }
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     return /iPhone|iPad/.test(navigator.userAgent)
-      ? 'On iPhone: Share › Add to Home Screen, then open Leona from the home screen.'
-      : 'This browser does not support push notifications.';
+      ? 'På iPhone: Dela › Lägg till på hemskärmen, och öppna sedan Leona därifrån.'
+      : 'Webbläsaren stöder inte aviseringar.';
   }
   return null;
 }
@@ -71,7 +71,7 @@ export function NotificationsDialog({
     try {
       if ((await Notification.requestPermission()) !== 'granted') {
         setMessage(
-          'Notifications are blocked. Allow them for Leona in the browser or phone settings.',
+          'Aviseringar är blockerade. Tillåt dem för Leona i webbläsarens eller telefonens inställningar.',
         );
         return;
       }
@@ -85,7 +85,7 @@ export function NotificationsDialog({
       const json = subscription.toJSON();
       await send('/push/subscribe', 'POST', { endpoint: json.endpoint, keys: json.keys });
       setPushState('on');
-      setMessage('Notifications are on for this device.');
+      setMessage('Aviseringar är på för den här enheten.');
     } catch (e) {
       setMessage(errorText(e));
     }
@@ -102,31 +102,31 @@ export function NotificationsDialog({
   }
 
   return (
-    <Dialog title="Notifications" open={open} onClose={onClose}>
-      <section className="push-panel" aria-label="Notifications on this device">
+    <Dialog title="Aviseringar" open={open} onClose={onClose}>
+      <section className="push-panel" aria-label="Aviseringar på den här enheten">
         <Icon name="bell" size={18} />
         <div>
-          <b>This device</b>
+          <b>Den här enheten</b>
           <small>
             {unsupported ??
               (pushState === 'on'
-                ? 'Push notifications are on.'
-                : 'Get morning briefs, approvals and watches as notifications.')}
+                ? 'Aviseringar är på.'
+                : 'Få morgonbrev, godkännanden och bevakningar som aviseringar.')}
           </small>
         </div>
         {!unsupported &&
           (pushState === 'on' ? (
             <>
               <button className="secondary small" onClick={() => void send('/push/test', 'POST')}>
-                Test
+                Testa
               </button>
               <button className="secondary small" onClick={() => void disablePush()}>
-                Turn off
+                Stäng av
               </button>
             </>
           ) : (
             <button className="primary small" onClick={() => void enablePush()}>
-              Turn on
+              Slå på
             </button>
           ))}
       </section>
@@ -157,7 +157,7 @@ export function NotificationsDialog({
             </a>
           </li>
         ))}
-        {!items.length && <li className="hint">No notifications yet.</li>}
+        {!items.length && <li className="hint">Inga aviseringar än.</li>}
       </ul>
     </Dialog>
   );

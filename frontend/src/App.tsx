@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type SetStateAction } from 'react';
 import {
   api,
   ApiError,
@@ -32,38 +32,25 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { AutomationsDialog } from './components/AutomationsDialog';
 import { NotificationsDialog } from './components/NotificationsDialog';
 import { ProjectDialog } from './components/ProjectDialog';
+import { SearchDialog } from './components/SearchDialog';
+import { ConfirmHost, confirmAction } from './components/Confirm';
+import { modelLabel } from './models';
+import { suggestionsFor } from './suggestions';
 import { Sidebar } from './components/Sidebar';
 import { Thread } from './components/Thread';
 
 // Matches RunStatus.Active in the backend.
 const activeStatuses = ['queued', 'running', 'awaiting_approval'];
 
-const suggestions = [
-  {
-    icon: 'calendar',
-    title: 'Plan my week',
-    description: 'from the calendar and unread mail',
-    prompt: 'Planera min vecka utifrån kalendern och olästa mejl.',
-  },
-  {
-    icon: 'music',
-    title: 'Concerts for me',
-    description: 'in Göteborg this autumn',
-    prompt: 'Vilka konserter i Göteborg i höst passar min musiksmak?',
-  },
-  {
-    icon: 'home',
-    title: 'Home',
-    description: 'lights, heating and sensors by room',
-    prompt: 'Hur ser det ut hemma? Lampor och temperatur per rum.',
-  },
-] as const;
+// What a message is sent with: its text, files, model and tool switches.
+type Outgoing = Tools & { text: string; model: string; attachments: AttachmentRef[] };
 
 type Queued = {
   key: number;
   conversationId: number | null;
-  text: string;
-  attachments: AttachmentRef[];
+  input: Outgoing;
+  // Set when the user pressed Stop; the message then waits until it is sent by hand.
+  held?: boolean;
 };
 
 // The tool switches a message is sent with; the keys are those of the run input.
@@ -100,18 +87,18 @@ const toolSwitches: {
 }[] = [
   {
     key: 'web',
-    label: 'Web',
+    label: 'Webb',
     icon: 'globe',
     needs: 'tools',
-    hint: 'Search and read public webpages',
+    hint: 'Söker och läser på webben',
   },
   {
     key: 'files',
-    label: 'Files',
+    label: 'Filer',
     icon: 'file',
     needs: 'tools',
     ownerOnly: true,
-    hint: 'Search, read and edit files in the workspace and your added folders; changes need approval',
+    hint: 'Söker, läser och ändrar i dina mappar; ändringar godkänner du först',
   },
   {
     key: 'commands',
@@ -119,28 +106,28 @@ const toolSwitches: {
     icon: 'terminal',
     needs: 'tools',
     ownerOnly: true,
-    hint: 'Let Leona propose shell commands; each one needs your approval',
+    hint: 'Föreslår kommandon; du godkänner vart och ett',
   },
   {
     key: 'accounts',
-    label: 'Personal',
+    label: 'Personligt',
     icon: 'user',
     needs: 'tools',
-    hint: 'Mail, calendars, home, expenses and schedules; sending and changes need your approval',
+    hint: 'Mejl, kalender, hemmet och utgifter; det som skickas eller ändras godkänner du först',
   },
   {
     key: 'think',
-    label: 'Thinking',
+    label: 'Tänk efter',
     icon: 'bulb',
     needs: 'thinking',
-    hint: 'Let the model reason before answering',
+    hint: 'Resonerar innan svaret; tar längre tid',
   },
   {
     key: 'research',
-    label: 'Research',
+    label: 'Djupsökning',
     icon: 'fileSearch',
     needs: 'nothing',
-    hint: 'Searches widely and reads many pages, then writes a report with sources. Takes a few minutes; you get a notification',
+    hint: 'Läser många sidor och skriver en rapport med källor; tar några minuter',
   },
 ];
 type HistoryMessage = Omit<Message, 'tools'> & {
@@ -153,6 +140,26 @@ type HistoryMessage = Omit<Message, 'tools'> & {
     mails?: MailItem[];
   }[];
 };
+
+// The chat an address points to: /?conversation=ID, also used by notifications.
+function linkedConversation() {
+  return Number(new URLSearchParams(window.location.search).get('conversation')) || null;
+}
+
+type History = 'push' | 'replace' | 'none';
+
+// Each chat has its own address, so reloading returns to it and the back button goes to the one before.
+function showAddress(conversationId: number | null, history: History) {
+  const address = conversationId === null ? '/' : `/?conversation=${conversationId}`;
+  if (history === 'none' || address === window.location.pathname + window.location.search) {
+    return;
+  }
+  if (history === 'push') {
+    window.history.pushState(null, '', address);
+  } else {
+    window.history.replaceState(null, '', address);
+  }
+}
 
 // Saved tool steps arrive with their arguments as a JSON excerpt.
 function fromHistory(history: HistoryMessage[]): Message[] {
@@ -210,11 +217,33 @@ export function App({ session }: { session: Session }) {
   const [id, setId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [models, setModels] = useState<string[]>([]);
+  // The model of the chat on screen, and the one picked for new chats.
   const [model, setModel] = useState(preferences.model);
+  const [picked, setPicked] = useState(preferences.model);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [tools, setTools] = useState(() => toolsOf(preferences));
-  const [text, setText] = useState('');
-  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  // What is written but not sent, per chat, so switching chats or reloading loses nothing.
+  const draftsKey = `leona-drafts-${session.profile?.id ?? 0}`;
+  const [drafts, setDrafts] = useState(() => readStorage<Record<string, string>>(draftsKey, {}));
+  useEffect(() => writeStorage(draftsKey, drafts), [draftsKey, drafts]);
+  const [chatFiles, setChatFiles] = useState<Record<string, PendingAttachment[]>>({});
+  const draftKey = id !== null ? String(id) : activeProject ? `project-${activeProject}` : 'new';
+  const text = drafts[draftKey] ?? '';
+  const attachments = chatFiles[draftKey] ?? [];
+
+  function setDraft(key: string, value: string) {
+    setDrafts(({ [key]: _, ...others }) => (value ? { ...others, [key]: value } : others));
+  }
+
+  function changeFiles(key: string, change: SetStateAction<PendingAttachment[]>) {
+    setChatFiles(({ [key]: files = [], ...others }) => {
+      const next = typeof change === 'function' ? change(files) : change;
+      return next.length ? { ...others, [key]: next } : others;
+    });
+  }
+
+  // Chats Leona is working in, with the status of each run.
+  const [working, setWorking] = useState<Record<number, string>>({});
   const [sheet, setSheet] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
@@ -222,31 +251,36 @@ export function App({ session }: { session: Session }) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [automationsOpen, setAutomationsOpen] = useState(false);
   const [skillOpen, setSkillOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   // On phones the conversation list is a drawer over the chat.
   const [drawer, setDrawer] = useState(false);
+  // Goes up when the chat on screen changes, so an answer from the server for the one before is dropped, and
+  // when another chat is asked for, so only the last one asked for opens.
   const selectionVersion = useRef(0);
+  const openRequest = useRef(0);
+  const [threadKey, setThreadKey] = useState(0);
+  const openId = useRef(id);
+  openId.current = id;
   // The chat follows a growing answer only while you are at the bottom; scroll up to read in peace.
   const chat = useRef<HTMLElement>(null);
   const [atBottom, setAtBottom] = useState(true);
   // Messages written while Leona answers wait here and are sent, in order, when she is done.
   const [queue, setQueue] = useState<Queued[]>([]);
-  const stoppedByUser = useRef(false);
 
   const run = useRun({
     setMessages,
     setError,
     onStart: (started: AgentRun) => {
-      setId(started.conversationId);
       setModel(started.input.model);
-      setTools(toolsOf(started.input));
     },
     onFinished: (_, saved) => {
       if (saved) {
         setMessages(fromHistory(saved as HistoryMessage[]));
       }
       void refresh().catch(() => {});
+      void loadWorking();
       void loadUnread();
     },
     onTitle: () => void refresh().catch(() => {}),
@@ -254,7 +288,7 @@ export function App({ session }: { session: Session }) {
   const supportsTools = capabilities?.tools ?? false;
   const supportsThinking = capabilities?.thinking ?? false;
 
-  useEffect(() => writeStorage('leona-composer', { model, ...tools }), [model, tools]);
+  useEffect(() => writeStorage('leona-composer', { model: picked, ...tools }), [picked, tools]);
   // A switch only counts when the model supports it and the profile may use it.
   const supports = (t: (typeof toolSwitches)[number]) =>
     t.needs === 'nothing' || (t.needs === 'thinking' ? supportsThinking : supportsTools);
@@ -266,10 +300,44 @@ export function App({ session }: { session: Session }) {
       api<Conversation[]>('/conversations?archived=true'),
       api<Project[]>('/projects'),
     ]);
-    setConversations(active);
-    setArchived(stored);
+    // The server names a chat after its first message; until then it has this placeholder.
+    // The chat on screen is read, also when the server has not been told yet.
+    const onScreen = document.visibilityState === 'visible' ? openId.current : null;
+    const named = (list: Conversation[]) =>
+      list.map((c) => ({
+        ...c,
+        title: c.title === 'New conversation' ? 'Ny chatt' : c.title,
+        unread: c.unread && c.id !== onScreen,
+      }));
+    setConversations(named(active));
+    setArchived(named(stored));
     setProjects(projectList);
+    return [...active, ...stored];
   }
+
+  async function loadWorking() {
+    const runs = await api<AgentRun[]>('/runs/active').catch(() => null);
+    if (runs) {
+      setWorking(Object.fromEntries(runs.map((r) => [r.conversationId, r.status])));
+    }
+    return runs ?? [];
+  }
+
+  // While Leona works in a chat that is not on screen, its row in the list follows along.
+  const elsewhere = Object.keys(working).filter((c) => Number(c) !== id).length;
+  const wasElsewhere = useRef(0);
+  useEffect(() => {
+    if (elsewhere < wasElsewhere.current) {
+      void refresh().catch(() => {});
+      void loadUnread();
+    }
+    wasElsewhere.current = elsewhere;
+    if (!elsewhere) {
+      return;
+    }
+    const timer = window.setInterval(() => void loadWorking(), 2000);
+    return () => window.clearInterval(timer);
+  }, [elsewhere]);
 
   // A chat counts as read once it has been open on screen; the dot then goes away on every device.
   function markRead(conversationId: number) {
@@ -300,6 +368,7 @@ export function App({ session }: { session: Session }) {
     function look() {
       if (document.visibilityState === 'visible') {
         void refresh().catch(() => {});
+        void loadWorking();
         void loadUnread();
       }
     }
@@ -333,50 +402,51 @@ export function App({ session }: { session: Session }) {
     if (settings && settings.defaultModel !== readStorage('leona-default-model', '')) {
       writeStorage('leona-default-model', settings.defaultModel);
       setModel(preferred);
+      setPicked(preferred);
       return;
     }
-    setModel((previous) => (names.includes(previous) ? previous : preferred));
+    const installed = (previous: string) => (names.includes(previous) ? previous : preferred);
+    setModel(installed);
+    setPicked(installed);
+  }
+
+  // Read after waiting for the server, when these may have changed.
+  const latestModels = useRef({ models, picked });
+  latestModels.current = { models, picked };
+
+  function pickModel(name: string) {
+    setModel(name);
+    setPicked(name);
   }
 
   useEffect(() => {
     let mounted = true;
     async function restore() {
       try {
-        await Promise.all([refresh(), loadModels()]);
+        const [, , runs] = await Promise.all([refresh(), loadModels(), loadWorking()]);
         void loadUnread();
-        const active = await api<AgentRun[]>('/runs/active');
-        const remembered = rememberedRun();
-        let found: AgentRun | undefined = active.find((r) => r.id === remembered) ?? active[0];
-        if (!found && remembered) {
-          found = await api<AgentRun>(`/runs/${remembered}`).catch(() => undefined);
-        }
-        if (!mounted) {
+        // A chat opened while the app was starting wins.
+        if (!mounted || openRequest.current > 0) {
           return;
         }
-        // A notification opens /?conversation=ID; that chat wins over a run in another chat.
-        const linked = Number(new URLSearchParams(window.location.search).get('conversation'));
-        if (linked) {
+        run.setBusy(false);
+        const target =
+          linkedConversation() ?? runs.find((r) => r.id === rememberedRun())?.conversationId;
+        // Back from connecting Spotify: show the account, or say why it did not work.
+        const spotify = new URLSearchParams(window.location.search).get('spotify');
+        if (spotify) {
           window.history.replaceState(null, '', '/');
-          pendingLink.current = linked;
         }
-        if (found && (!linked || found.conversationId === linked)) {
-          await run.watch(found);
-        } else {
-          run.setBusy(false);
-          // Back from connecting Spotify: show the account, or say why it did not work.
-          const spotify = new URLSearchParams(window.location.search).get('spotify');
-          if (spotify) {
-            window.history.replaceState(null, '', '/');
-            if (spotify === 'connected') {
-              setSettingsOpen(true);
-            } else {
-              setError(
-                spotify === 'denied'
-                  ? 'Spotify was not connected: access was declined.'
-                  : 'Spotify could not be connected. Check the Client ID and redirect address, then try again.',
-              );
-            }
-          }
+        if (target) {
+          await openChat(target, 'replace');
+        } else if (spotify === 'connected') {
+          setSettingsOpen(true);
+        } else if (spotify) {
+          setError(
+            spotify === 'denied'
+              ? 'Spotify anslöts inte: åtkomsten nekades.'
+              : 'Spotify gick inte att ansluta. Kontrollera Client ID och adressen och försök igen.',
+          );
         }
       } catch (e) {
         if (mounted) {
@@ -389,6 +459,39 @@ export function App({ session }: { session: Session }) {
     return () => {
       mounted = false;
     };
+  }, []);
+
+  // The back and forward buttons move between chats. A photo opened over a chat keeps the chat's address.
+  const onHistory = useRef(() => {});
+  onHistory.current = () => {
+    const target = linkedConversation();
+    if (target === openId.current) {
+      return;
+    }
+    if (target) {
+      void openChat(target, 'none');
+    } else {
+      newConversation('none');
+    }
+  };
+  useEffect(() => {
+    const onPopState = () => onHistory.current();
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Ctrl+K (Cmd+K on a Mac) finds a chat from anywhere, except over another dialog.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        if (!document.querySelector('dialog[open]')) {
+          setSearchOpen(true);
+        }
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -417,25 +520,40 @@ export function App({ session }: { session: Session }) {
     });
   }
 
+  function outgoing(prompt: string, files: AttachmentRef[]): Outgoing {
+    return {
+      text: prompt.trim(),
+      model,
+      ...toolsOf(Object.fromEntries(toolSwitches.map((t) => [t.key, tools[t.key] && allowed(t)]))),
+      attachments: files,
+    };
+  }
+
+  // Empties the message box once its message is on its way.
+  function clearComposer() {
+    setDraft(draftKey, '');
+    attachments.forEach((a) => a.previewUrl && URL.revokeObjectURL(a.previewUrl));
+    changeFiles(draftKey, []);
+    // Research is for one question at a time; the next message is an ordinary one again.
+    if (tools.research) {
+      setTools((previous) => ({ ...previous, research: false }));
+    }
+  }
+
   // Sends now, or queues the message while Leona is still answering.
   // spoken: text from the microphone, added to anything already typed.
   function submit(spoken?: string) {
-    const value = spoken ? [text.trim(), spoken].filter(Boolean).join(' ') : text;
-    if (!run.busy) {
-      void startRun(value, { fromComposer: true, attachments: ready });
+    const input = outgoing(spoken ? [text.trim(), spoken].filter(Boolean).join(' ') : text, ready);
+    if (deleting || uploading || (!input.text && !input.attachments.length) || !input.model) {
       return;
     }
-    if (deleting || uploading || (!value.trim() && !ready.length)) {
-      return;
+    clearComposer();
+    if (run.busy) {
+      setQueue((items) => [...items, { key: Date.now(), conversationId: id, input }]);
+      toBottom(true);
+    } else {
+      void startRun(input);
     }
-    setQueue((items) => [
-      ...items,
-      { key: Date.now(), conversationId: id, text: value.trim(), attachments: ready },
-    ]);
-    setText('');
-    attachments.forEach((a) => a.previewUrl && URL.revokeObjectURL(a.previewUrl));
-    setAttachments([]);
-    toBottom(true);
   }
 
   // Voice: the microphone shows where the computer can turn speech into text and the page may record.
@@ -447,9 +565,7 @@ export function App({ session }: { session: Session }) {
       } else if (canRecord()) {
         setVoice(true);
       } else {
-        setVoice(
-          'The microphone needs a secure address: open Leona through its Tailscale https address.',
-        );
+        setVoice('Mikrofonen kräver en säker adress: öppna Leona via Tailscale (https).');
       }
     });
   }, []);
@@ -499,24 +615,51 @@ export function App({ session }: { session: Session }) {
 
   function sendQueued(item: Queued) {
     setQueue((items) => items.filter((q) => q.key !== item.key));
-    void startRun(item.text, { attachments: item.attachments });
+    void startRun(item.input);
   }
 
-  // When an answer is done, the next queued message for this conversation goes out. After Stop
-  // nothing is sent automatically; the queue stays for you to send or remove.
+  // When an answer is done, the next queued message in its chat goes out, also when another chat is open.
+  // After Stop nothing is sent automatically; the queue stays for you to send or remove.
+  const posting = useRef(new Set<number>());
   useEffect(() => {
-    if (run.busy || deleting) {
+    if (deleting) {
       return;
     }
-    if (stoppedByUser.current) {
-      stoppedByUser.current = false;
-      return;
+    const first = new Map<number, Queued>();
+    for (const item of queue) {
+      if (item.conversationId !== null && !first.has(item.conversationId)) {
+        first.set(item.conversationId, item);
+      }
     }
-    const next = queue.find((q) => q.conversationId === id);
-    if (next) {
-      sendQueued(next);
+    for (const [conversationId, item] of first) {
+      if (item.held) {
+        continue;
+      }
+      if (conversationId === id) {
+        if (!run.busy) {
+          sendQueued(item);
+        }
+      } else if (!working[conversationId] && !posting.current.has(conversationId)) {
+        void sendElsewhere(conversationId, item);
+      }
     }
-  }, [run.busy, deleting, id, queue]);
+  }, [run.busy, deleting, id, queue, working]);
+
+  async function sendElsewhere(conversationId: number, item: Queued) {
+    posting.current.add(conversationId);
+    try {
+      await send('/runs', 'POST', { conversationId, input: item.input });
+      setQueue((items) => items.filter((q) => q.key !== item.key));
+    } catch (e) {
+      // Already answering there: the message waits for that answer too. Anything else waits for the user.
+      if (!(e instanceof ApiError && e.status === 409)) {
+        setQueue((items) => items.map((q) => (q.key === item.key ? { ...q, held: true } : q)));
+      }
+    } finally {
+      await loadWorking();
+      posting.current.delete(conversationId);
+    }
+  }
 
   useDrawerGestures(drawer, setDrawer);
 
@@ -538,63 +681,65 @@ export function App({ session }: { session: Session }) {
     };
   }, [model]);
 
-  async function select(next: number) {
-    if (run.busy || deleting) {
+  // Shows a chat. What Leona is writing in the one before goes on without being watched.
+  async function openChat(next: number, history: History = 'push') {
+    setNotificationsOpen(false);
+    setAutomationsOpen(false);
+    setSearchOpen(false);
+    setDrawer(false);
+    const request = ++openRequest.current;
+    if (deleting || next === openId.current) {
       return;
     }
-    const version = ++selectionVersion.current;
     try {
-      const [history, runs] = await Promise.all([
+      const [saved, runs] = await Promise.all([
         api<HistoryMessage[]>(`/conversations/${next}/messages`),
         api<AgentRun[]>(`/conversations/${next}/runs`),
       ]);
-      if (version !== selectionVersion.current) {
+      const isNext = (c: Conversation) => c.id === next;
+      const opened = [...conversations, ...archived].find(isNext) ?? (await refresh()).find(isNext);
+      if (request !== openRequest.current) {
+        return;
+      }
+      if (!opened) {
+        newConversation('replace');
+        setError('Chatten finns inte längre.');
         return;
       }
       setError('');
-      // A run started elsewhere (a schedule, the other device) may still be working or waiting for
-      // approval here; follow it so its progress and approval card show.
+      leaveChat();
+      setId(next);
+      showAddress(next, history);
+      // The sidebar follows a chat into its project, or out of it.
+      setActiveProject(opened.projectId ?? null);
+      const shown = fromHistory(saved);
+      setMessages(shown);
+      // A run started earlier or elsewhere (a schedule, the other device) may still be working or waiting
+      // for approval here; follow it so its progress and approval card show.
       if (runs[0] && activeStatuses.includes(runs[0].status)) {
         await run.watch(runs[0]);
         return;
       }
-      setId(next);
-      // The sidebar follows a chat into its project, or out of it.
-      const opened = [...conversations, ...archived].find((c) => c.id === next);
-      if (opened) {
-        setActiveProject(opened.projectId ?? null);
-      }
-      setMessages(fromHistory(history));
-      run.reset();
       run.setLastRunId(runs[0]?.id ?? null);
+      const last = [...shown].reverse().find((m) => m.model)?.model;
+      const known = latestModels.current;
+      setModel(last && known.models.includes(last) ? last : known.picked);
       markRead(next);
     } catch (e) {
-      setError(errorText(e));
+      if (request === openRequest.current) {
+        setError(errorText(e));
+      }
     }
   }
 
-  // Notifications open the chat they came from. While an answer is being written here (or the app is
-  // still starting), the chat opens as soon as that is done.
-  const pendingLink = useRef<number | null>(null);
-
-  function openConversation(target: number) {
-    setNotificationsOpen(false);
-    setAutomationsOpen(false);
-    setDrawer(false);
-    if (run.busy || deleting) {
-      pendingLink.current = target;
-      return;
-    }
-    void select(target);
+  function leaveChat() {
+    selectionVersion.current++;
+    run.leave();
+    speakAfter.current = 0;
+    stopSpeaking();
+    setSpeaking(null);
+    setThreadKey((key) => key + 1);
   }
-
-  useEffect(() => {
-    if (!run.busy && !deleting && pendingLink.current !== null) {
-      const target = pendingLink.current;
-      pendingLink.current = null;
-      void select(target);
-    }
-  }, [run.busy, deleting]);
 
   function openLink(url: string) {
     const target = new URL(url, window.location.origin);
@@ -604,7 +749,7 @@ export function App({ session }: { session: Session }) {
     }
     const conversation = Number(target.searchParams.get('conversation'));
     if (conversation) {
-      openConversation(conversation);
+      void openChat(conversation);
     }
   }
 
@@ -624,12 +769,13 @@ export function App({ session }: { session: Session }) {
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   }, []);
 
-  function newConversation() {
-    selectionVersion.current++;
+  function newConversation(history: History = 'push') {
+    openRequest.current++;
+    leaveChat();
     setId(null);
+    showAddress(null, history);
     setMessages([]);
-    run.reset();
-    run.setLastRunId(null);
+    setModel(picked);
     setError('');
   }
 
@@ -650,13 +796,14 @@ export function App({ session }: { session: Session }) {
       return;
     }
     if (
-      !window.confirm(
-        `Delete “${conversation.title}”? Its messages and saved tool excerpts will be permanently deleted.`,
-      )
+      !(await confirmAction({
+        title: 'Ta bort chatten?',
+        text: `”${conversation.title}” och allt i den tas bort för alltid.`,
+        action: 'Ta bort',
+      }))
     ) {
       return;
     }
-    selectionVersion.current++;
     setDeleting(true);
     setError('');
     try {
@@ -667,9 +814,10 @@ export function App({ session }: { session: Session }) {
         }
       });
       await refresh();
-      if (id === conversation.id) {
-        newConversation();
-        setText('');
+      setDraft(String(conversation.id), '');
+      setQueue((items) => items.filter((q) => q.conversationId !== conversation.id));
+      if (openId.current === conversation.id) {
+        newConversation('replace');
       }
     } catch (e) {
       setError(errorText(e));
@@ -680,17 +828,18 @@ export function App({ session }: { session: Session }) {
 
   // Uploads files as soon as they are added, so sending is instant.
   function addFiles(files: File[]) {
+    const chatKey = draftKey;
     const room = 8 - attachments.length;
     if (files.length > room) {
-      setError('Attach at most 8 files per message.');
+      setError('Bifoga högst 8 filer per meddelande.');
     }
     for (const file of files.slice(0, Math.max(0, room))) {
       const key = `${Date.now()}-${Math.random()}`;
-      setAttachments((previous) => [
+      changeFiles(chatKey, (previous) => [
         ...previous,
         {
           key,
-          name: file.name || 'Pasted image',
+          name: file.name || 'Inklistrad bild',
           kind: isImage(file) ? 'image' : 'document',
           size: file.size,
           status: 'uploading',
@@ -698,7 +847,7 @@ export function App({ session }: { session: Session }) {
       ]);
       uploadFile(file)
         .then(({ ref, previewUrl }) =>
-          setAttachments((previous) =>
+          changeFiles(chatKey, (previous) =>
             previous.map((a) =>
               a.key === key
                 ? { ...a, status: 'ready', ref, previewUrl, name: ref.name, size: ref.size }
@@ -707,8 +856,8 @@ export function App({ session }: { session: Session }) {
           ),
         )
         .catch((e: Error) => {
-          setError(`${file.name || 'The file'}: ${e.message}`);
-          setAttachments((previous) =>
+          setError(`${file.name || 'Filen'}: ${e.message}`);
+          changeFiles(chatKey, (previous) =>
             previous.map((a) => (a.key === key ? { ...a, status: 'error', error: e.message } : a)),
           );
         });
@@ -716,7 +865,7 @@ export function App({ session }: { session: Session }) {
   }
 
   function removeAttachment(key: string) {
-    setAttachments((previous) => {
+    changeFiles(draftKey, (previous) => {
       const removed = previous.find((a) => a.key === key);
       if (removed?.previewUrl) {
         URL.revokeObjectURL(removed.previewUrl);
@@ -725,20 +874,27 @@ export function App({ session }: { session: Session }) {
     });
   }
 
-  // Starts a run; rewinding replaces the given user message and everything after it.
-  async function startRun(
-    prompt: string,
-    options: { rewindFrom?: number; fromComposer?: boolean; attachments?: AttachmentRef[] },
-  ) {
-    const attached = options.attachments ?? [];
-    if ((!prompt.trim() && !attached.length) || !model || run.busy || deleting) {
+  // Starts a run; rewinding replaces the given user message and everything after it. The message shows at
+  // once, and goes back to the message box if it could not be sent.
+  async function startRun(input: Outgoing, rewindFrom?: number) {
+    if ((!input.text && !input.attachments.length) || !input.model || run.busy || deleting) {
       return;
     }
+    const version = selectionVersion.current;
+    const here = () => version === selectionVersion.current;
+    const before = messages;
+    const kept = rewindFrom === undefined ? -1 : before.findIndex((m) => m.id === rewindFrom);
     run.setBusy(true);
     setError('');
+    setMessages([
+      ...(kept < 0 ? before : before.slice(0, kept)),
+      { role: 'user', content: input.text, attachments: input.attachments },
+      { role: 'assistant', content: '', tools: [], model: input.model },
+    ]);
     toBottom(true);
-    let active = id;
+    let key = draftKey;
     try {
+      let active = id;
       if (active === null) {
         const conversation = await send<Conversation>(
           '/conversations',
@@ -746,32 +902,52 @@ export function App({ session }: { session: Session }) {
           activeProject ? { projectId: activeProject } : undefined,
         );
         active = conversation.id;
-        setId(active);
+        key = String(active);
+        // Anything written meanwhile belongs to the new chat.
+        setQueue((items) =>
+          items.map((q) => (q.conversationId === null ? { ...q, conversationId: active } : q)),
+        );
+        if (here()) {
+          setDrafts(({ [draftKey]: written, ...others }) =>
+            written ? { ...others, [key]: written } : others,
+          );
+          setId(active);
+          showAddress(active, 'push');
+        }
       }
       const created = await send<AgentRun>('/runs', 'POST', {
         conversationId: active,
-        rewindFromMessageId: options.rewindFrom,
-        input: {
-          text: prompt.trim(),
-          model,
-          ...Object.fromEntries(toolSwitches.map((t) => [t.key, tools[t.key] && allowed(t)])),
-          attachments: attached,
-        },
+        rewindFromMessageId: rewindFrom,
+        input,
       });
-      if (options.fromComposer) {
-        setText('');
-        attachments.forEach((a) => a.previewUrl && URL.revokeObjectURL(a.previewUrl));
-        setAttachments([]);
+      const started = created.conversationId;
+      setWorking((previous) => ({ ...previous, [started]: created.status }));
+      if (here()) {
+        await run.watch(created);
       }
-      // Research is for one question at a time; the next message is an ordinary one again.
-      if (tools.research) {
-        setTools((previous) => ({ ...previous, research: false }));
-      }
-      await run.watch(created);
       await refresh();
     } catch (e) {
-      setError(errorText(e));
-      run.setBusy(false);
+      if (rewindFrom === undefined) {
+        setDrafts((previous) => (previous[key] ? previous : { ...previous, [key]: input.text }));
+        changeFiles(key, (previous) =>
+          previous.length
+            ? previous
+            : input.attachments.map((ref) => ({
+                key: ref.id,
+                name: ref.name,
+                kind: ref.kind,
+                size: ref.size,
+                status: 'ready',
+                ref,
+                previewUrl: ref.kind === 'image' ? `/api/uploads/${ref.id}` : undefined,
+              })),
+        );
+      }
+      if (here()) {
+        setError(errorText(e));
+        setMessages(before);
+        run.setBusy(false);
+      }
     }
   }
 
@@ -782,16 +958,16 @@ export function App({ session }: { session: Session }) {
       .reverse()
       .find((m) => m.role === 'user' && m.id !== undefined);
     if (question) {
-      void startRun(question.content, {
-        rewindFrom: question.id,
-        attachments: question.attachments,
-      });
+      void startRun(outgoing(question.content, question.attachments ?? []), question.id);
     }
   }
 
   const title = id
-    ? ([...conversations, ...archived].find((c) => c.id === id)?.title ?? 'Conversation')
-    : (projects.find((p) => p.id === activeProject)?.name ?? 'New conversation');
+    ? ([...conversations, ...archived].find((c) => c.id === id)?.title ?? 'Chatt')
+    : (projects.find((p) => p.id === activeProject)?.name ?? 'Ny chatt');
+  useEffect(() => {
+    document.title = id ? `${title} · Leona` : 'Leona';
+  }, [id, title]);
   const toggles: Toggle[] = toolSwitches
     .filter((t) => owner || !t.ownerOnly)
     .map((t) => ({
@@ -822,7 +998,7 @@ export function App({ session }: { session: Session }) {
         archived={archived}
         showArchived={showArchived}
         selectedId={id}
-        busy={run.busy}
+        working={working}
         deleting={deleting}
         theme={theme}
         onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -833,8 +1009,7 @@ export function App({ session }: { session: Session }) {
           newConversation();
         }}
         onSelect={(next) => {
-          setDrawer(false);
-          void select(next);
+          void openChat(next);
         }}
         onCloseDrawer={() => setDrawer(false)}
         onUpdate={(c, change) => void updateConversation(c, change)}
@@ -844,12 +1019,13 @@ export function App({ session }: { session: Session }) {
         onOpenProject={(projectId) => {
           setActiveProject(projectId);
           setShowArchived(false);
-          // A running answer keeps its chat on screen; otherwise the project starts on a new chat.
-          if (!run.busy) {
-            newConversation();
-          }
+          newConversation();
         }}
         onEditProject={setEditingProject}
+        onSearch={() => {
+          setDrawer(false);
+          setSearchOpen(true);
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenAutomations={() => {
           setDrawer(false);
@@ -861,7 +1037,7 @@ export function App({ session }: { session: Session }) {
         <header>
           <button
             className="mobile-menu"
-            aria-label={unreadChats > 0 ? 'Open conversations, some unread' : 'Open conversations'}
+            aria-label={unreadChats > 0 ? 'Visa chattar, några olästa' : 'Visa chattar'}
             aria-controls="sidebar"
             aria-expanded={drawer}
             onClick={() => setDrawer(true)}
@@ -881,52 +1057,22 @@ export function App({ session }: { session: Session }) {
             <h1>{title}</h1>
             {run.busy && (
               <span className={run.approval ? 'header-status waiting' : 'header-status'}>
-                {run.approval ? 'Waiting for you' : (currentStatus ?? 'Working…')}
+                {run.approval ? 'Väntar på dig' : (currentStatus ?? 'Arbetar …')}
               </span>
             )}
           </div>
           {id === null && (
-            <button className="model-pill" aria-label="Choose model" onClick={() => setSheet(true)}>
-              <span>{model || 'No model'}</span>
+            <button className="model-pill" aria-label="Välj modell" onClick={() => setSheet(true)}>
+              <span>{model ? modelLabel(model) : 'Ingen modell'}</span>
               <Icon name="chevronDown" size={15} />
             </button>
           )}
-          {run.busy && (
-            <span className={run.approval ? 'pill waiting' : 'pill running'}>
-              {run.approval ? 'Awaiting approval' : 'Running'}
-            </span>
-          )}
-          <label className="model">
-            <span>Model</span>
-            <select
-              aria-label="Model"
-              value={model}
-              disabled={run.busy || !models.length}
-              onChange={(e) => setModel(e.target.value)}
-            >
-              {!models.length && <option value={model}>No models available</option>}
-              {models.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="icon-button refresh-models"
-            aria-label="Refresh models"
-            title="Refresh models"
-            disabled={run.busy || deleting}
-            onClick={() =>
-              loadModels()
-                .then(() => setError(''))
-                .catch((e) => setError(e.message))
-            }
-          >
-            <Icon name="refresh" />
-          </button>
+          {run.approval && <span className="pill waiting">Väntar på dig</span>}
+          <span className="header-space" />
           <button
             className="bell-button"
-            aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
-            title="Notifications"
+            aria-label={unread ? `Aviseringar, ${unread} olästa` : 'Aviseringar'}
+            title="Aviseringar"
             onClick={() => setNotificationsOpen(true)}
           >
             <Icon name="bell" size={19} />
@@ -934,9 +1080,9 @@ export function App({ session }: { session: Session }) {
           </button>
           <button
             className="mobile-new"
-            aria-label="New chat"
-            disabled={run.busy || deleting}
-            onClick={newConversation}
+            aria-label="Ny chatt"
+            disabled={deleting}
+            onClick={() => newConversation()}
           >
             <Icon name="compose" size={20} />
           </button>
@@ -947,12 +1093,22 @@ export function App({ session }: { session: Session }) {
             <div className="welcome">
               <h2>
                 {session.profile
-                  ? `What’s on your mind, ${session.profile.name}?`
-                  : 'What’s on your mind?'}
+                  ? `Vad funderar du på, ${session.profile.name}?`
+                  : 'Vad funderar du på?'}
               </h2>
               <div className="suggestions">
-                {suggestions.map((s) => (
-                  <button key={s.title} onClick={() => setText(s.prompt)}>
+                {suggestionsFor(new Date()).map((s) => (
+                  <button
+                    key={s.title}
+                    onClick={() => {
+                      setDraft(draftKey, s.prompt);
+                      // Calendars, mail and the home are only read with this on.
+                      setTools((previous) => ({ ...previous, accounts: true }));
+                      document
+                        .querySelector<HTMLTextAreaElement>('.composer-area textarea')
+                        ?.focus();
+                    }}
+                  >
                     <Icon name={s.icon} size={18} />
                     <strong>{s.title}</strong>
                     <span>{s.description}</span>
@@ -962,15 +1118,14 @@ export function App({ session }: { session: Session }) {
             </div>
           ) : (
             <Thread
+              key={threadKey}
               messages={messages}
               busy={run.busy}
               currentStatus={currentStatus}
-              onEdit={(m, edited) =>
-                void startRun(edited, { rewindFrom: m.id, attachments: m.attachments })
-              }
+              onEdit={(m, edited) => void startRun(outgoing(edited, m.attachments ?? []), m.id)}
               onRegenerate={regenerate}
               onContinue={() =>
-                void startRun('Continue exactly where your previous answer stopped.', {})
+                void startRun(outgoing('Fortsätt exakt där ditt förra svar slutade.', []))
               }
               onInspect={run.lastRunId ? () => setInspectorOpen(true) : undefined}
               onSaveSkill={models.length > 0 ? () => setSkillOpen(true) : undefined}
@@ -984,8 +1139,8 @@ export function App({ session }: { session: Session }) {
             <button
               type="button"
               className="jump"
-              aria-label="Scroll to the newest message"
-              title="Newest message"
+              aria-label="Gå till det senaste meddelandet"
+              title="Senaste meddelandet"
               onClick={() => toBottom(true)}
             >
               <Icon name="arrowDown" size={18} />
@@ -994,17 +1149,20 @@ export function App({ session }: { session: Session }) {
         </div>
         <AttachSheet
           open={sheet}
-          busy={run.busy}
           toggles={toggles}
           models={models}
           model={model}
-          setModel={setModel}
+          setModel={pickModel}
           onFiles={addFiles}
           onClose={() => setSheet(false)}
         />
         <Composer
           text={text}
-          setText={setText}
+          setText={(value) => setDraft(draftKey, value)}
+          models={models}
+          model={model}
+          setModel={pickModel}
+          onOpenModels={() => void loadModels().catch((e) => setError(errorText(e)))}
           busy={run.busy}
           disabled={deleting}
           canSend={
@@ -1026,10 +1184,14 @@ export function App({ session }: { session: Session }) {
             submit(spoken);
           }}
           onStop={() => {
-            stoppedByUser.current = true;
+            setQueue((items) =>
+              items.map((q) => (q.conversationId === id ? { ...q, held: true } : q)),
+            );
             void run.stop();
           }}
-          queued={queue.filter((q) => q.conversationId === id)}
+          queued={queue
+            .filter((q) => q.conversationId === id)
+            .map((q) => ({ key: q.key, text: q.input.text }))}
           onSendQueued={(item) => {
             const queued = queue.find((q) => q.key === item.key);
             if (queued) {
@@ -1067,9 +1229,7 @@ export function App({ session }: { session: Session }) {
           // A new project opens in the sidebar.
           if (editingProject === 'new') {
             setActiveProject(projectId);
-            if (!run.busy) {
-              newConversation();
-            }
+            newConversation();
           }
           void refresh()
             .then(() => setEditingProject(close ? null : projectId))
@@ -1090,9 +1250,7 @@ export function App({ session }: { session: Session }) {
       <AutomationsDialog
         open={automationsOpen}
         onClose={() => setAutomationsOpen(false)}
-        onOpenConversation={(conversationId) => {
-          openConversation(conversationId);
-        }}
+        onOpenConversation={(conversationId) => void openChat(conversationId)}
       />
       <NotificationsDialog
         open={notificationsOpen}
@@ -1100,6 +1258,17 @@ export function App({ session }: { session: Session }) {
         onRead={() => setUnread(0)}
         onOpenLink={openLink}
       />
+      <SearchDialog
+        open={searchOpen}
+        conversations={[...conversations, ...archived]}
+        onClose={() => setSearchOpen(false)}
+        onSelect={(next) => void openChat(next)}
+        onNew={() => {
+          setSearchOpen(false);
+          newConversation();
+        }}
+      />
+      <ConfirmHost />
       <InspectorDialog
         runId={run.runId ?? run.lastRunId}
         open={inspectorOpen}

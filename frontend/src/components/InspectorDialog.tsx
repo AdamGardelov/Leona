@@ -7,9 +7,20 @@ import {
   type StepStatus,
   errorText,
 } from '../api';
+import { serverText } from '../serverText';
 import { describeStep, statusLabels } from '../steps';
 import { Dialog } from './Dialog';
 import { seconds } from '../format';
+
+const runStatus: Record<string, string> = {
+  queued: 'I kö',
+  running: 'Pågår',
+  awaiting_approval: 'Väntar på dig',
+  completed: 'Klar',
+  cancelled: 'Stoppad',
+  interrupted: 'Avbruten',
+  failed: 'Misslyckades',
+};
 
 type RequestDetail = {
   contextWindow?: number;
@@ -53,16 +64,16 @@ function group(log: RunLog) {
 function Note({ event }: { event: RunEvent }) {
   const text =
     event.type === 'approval_required'
-      ? 'Approval requested'
+      ? 'Bad om godkännande'
       : event.type === 'approval_resolved'
         ? event.approved
-          ? 'Approved'
-          : 'Declined or expired'
+          ? 'Godkändes'
+          : 'Nekades eller gick ut'
         : event.type === 'run_finished'
-          ? `Run ${event.status}${event.text ? `: ${event.text}` : ''}`
+          ? `Avslutad: ${runStatus[event.status ?? ''] ?? event.status}${event.text ? `. ${serverText(event.text)}` : ''}`
           : event.type === 'title'
-            ? `Named “${event.text}”`
-            : (event.text ?? event.type);
+            ? `Döpt till ”${event.text}”`
+            : serverText(event.text ?? event.type);
   return <li className={`inspect-note ${event.type}`}>{text}</li>;
 }
 
@@ -105,47 +116,47 @@ export function InspectorDialog({
   );
 
   return (
-    <Dialog title="Inspect run" open={open} wide onClose={onClose}>
+    <Dialog title="Hur svaret kom till" open={open} wide onClose={onClose}>
       {!log || !grouped ? (
-        <p className="dialog-loading">{error || 'Loading…'}</p>
+        <p className="dialog-loading">{error || 'Läser in …'}</p>
       ) : (
         <div className="inspector">
           <dl className="inspect-summary">
             <div>
               <dt>Status</dt>
-              <dd>{log.run.status}</dd>
+              <dd>{runStatus[log.run.status] ?? log.run.status}</dd>
             </div>
             <div>
-              <dt>Model</dt>
+              <dt>Modell</dt>
               <dd className="mono">{log.run.input.model}</dd>
             </div>
             <div>
-              <dt>Options</dt>
+              <dt>Verktyg</dt>
               <dd>
                 {[
-                  log.run.input.web && 'Web',
-                  log.run.input.files && 'Files',
-                  log.run.input.think && 'Thinking',
+                  log.run.input.web && 'Webb',
+                  log.run.input.files && 'Filer',
+                  log.run.input.think && 'Tänk efter',
                 ]
                   .filter(Boolean)
-                  .join(', ') || 'Chat only'}
+                  .join(', ') || 'Inga'}
               </dd>
             </div>
             <div>
-              <dt>Rounds</dt>
+              <dt>Varv</dt>
               <dd>{grouped.rounds.length}</dd>
             </div>
             <div>
-              <dt>Output</dt>
+              <dt>Svar</dt>
               <dd>
-                {totals?.output.toLocaleString()} tokens
+                {totals?.output.toLocaleString('sv-SE')} tokens
                 {totals &&
                   totals.ms > 0 &&
                   ` · ${(totals.output / (totals.ms / 1000)).toFixed(1)} tok/s`}
               </dd>
             </div>
             <button className="secondary" onClick={load}>
-              Refresh
+              Uppdatera
             </button>
           </dl>
           {grouped.preamble.length > 0 && (
@@ -159,33 +170,31 @@ export function InspectorDialog({
             const detail = (round.request?.detail ?? {}) as RequestDetail;
             return (
               <section className="inspect-round" key={index}>
-                <h3>Round {index + 1}</h3>
+                <h3>Varv {index + 1}</h3>
                 <p className="inspect-meta">
-                  Sent ≈{detail.estimatedTokens?.toLocaleString()} tokens to a{' '}
-                  {detail.contextWindow?.toLocaleString()}-token window, room for{' '}
-                  {detail.numPredict?.toLocaleString()} output tokens.{' '}
-                  {detail.tools?.length
-                    ? `Tools offered: ${detail.tools.join(', ')}.`
-                    : 'No tools offered.'}
+                  Skickade ≈{detail.estimatedTokens?.toLocaleString('sv-SE')} tokens av{' '}
+                  {detail.contextWindow?.toLocaleString('sv-SE')} möjliga, med plats för{' '}
+                  {detail.numPredict?.toLocaleString('sv-SE')} i svaret.{' '}
+                  {detail.tools?.length ? `Verktyg: ${detail.tools.join(', ')}.` : 'Inga verktyg.'}
                 </p>
                 {round.usage && (
                   <p className="inspect-meta">
-                    Measured {round.usage.promptTokens?.toLocaleString() ?? '?'} prompt tokens ·{' '}
-                    {round.usage.evalTokens?.toLocaleString() ?? '?'} output tokens
+                    Uppmätt: {round.usage.promptTokens?.toLocaleString('sv-SE') ?? '?'} tokens in ·{' '}
+                    {round.usage.evalTokens?.toLocaleString('sv-SE') ?? '?'} ut
                     {round.usage.evalTokens && round.usage.evalDurationMs
                       ? ` · ${(round.usage.evalTokens / (round.usage.evalDurationMs / 1000)).toFixed(1)} tok/s`
                       : ''}{' '}
-                    · stopped: <strong>{round.usage.doneReason ?? 'unknown'}</strong>
+                    · slutade: <strong>{round.usage.doneReason ?? 'okänt'}</strong>
                   </p>
                 )}
                 <details>
-                  <summary>Messages sent ({detail.messages?.length ?? 0})</summary>
+                  <summary>Skickade meddelanden ({detail.messages?.length ?? 0})</summary>
                   <table className="inspect-table">
                     <thead>
                       <tr>
-                        <th scope="col">Role</th>
-                        <th scope="col">Characters</th>
-                        <th scope="col">Preview</th>
+                        <th scope="col">Roll</th>
+                        <th scope="col">Tecken</th>
+                        <th scope="col">Början</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -195,7 +204,7 @@ export function InspectorDialog({
                             {m.role}
                             {m.toolCalls?.length ? ` → ${m.toolCalls.join(', ')}` : ''}
                           </td>
-                          <td className="mono">{m.chars.toLocaleString()}</td>
+                          <td className="mono">{m.chars.toLocaleString('sv-SE')}</td>
                           <td>
                             <span className="preview">{m.preview || '—'}</span>
                           </td>
@@ -221,11 +230,11 @@ export function InspectorDialog({
                           {statusLabels[status] ?? status}
                           {entry.finished?.durationMs !== undefined &&
                             ` · ${seconds(entry.finished.durationMs)}`}
-                          {entry.action && ` · ledger: ${entry.action.status}`}
+                          {entry.action && ` · logg: ${entry.action.status}`}
                         </span>
                       </div>
                       <details>
-                        <summary>Arguments and result</summary>
+                        <summary>Indata och resultat</summary>
                         <pre>{JSON.stringify(entry.started.arguments ?? {}, null, 2)}</pre>
                         {typeof result === 'string' && <pre>{result}</pre>}
                       </details>

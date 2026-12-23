@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, send, type Account, type AccountKind, errorText } from '../api';
 import { Icon, type IconName } from '../icons';
+import { confirmAction } from './Confirm';
 import { ErrorAlert } from './ErrorAlert';
 import { Field } from './Field';
 
@@ -14,8 +15,8 @@ type Draft = {
 };
 
 const kinds: { kind: AccountKind; title: string; icon: IconName }[] = [
-  { kind: 'mail', title: 'Mail', icon: 'mail' },
-  { kind: 'calendar', title: 'Calendar', icon: 'calendar' },
+  { kind: 'mail', title: 'Mejl', icon: 'mail' },
+  { kind: 'calendar', title: 'Kalender', icon: 'calendar' },
   { kind: 'home', title: 'Home Assistant', icon: 'home' },
   { kind: 'spotify', title: 'Spotify', icon: 'music' },
 ];
@@ -49,7 +50,7 @@ function blank(kind: AccountKind): Draft {
     default:
       return {
         kind,
-        label: 'Home',
+        label: 'Hemma',
         preset: 'home',
         secret: '',
         settings: { url: 'http://homeassistant.local:8123' },
@@ -66,7 +67,7 @@ function summary(account: Account) {
     return String(s.username || s.url || '');
   }
   if (account.kind === 'spotify') {
-    return s.user ? `Connected as ${s.user}` : 'Connected';
+    return s.user ? `Ansluten som ${s.user}` : 'Ansluten';
   }
   return String(s.url ?? '');
 }
@@ -196,7 +197,7 @@ export function AccountsSection({
   }
 
   async function test(account: Account) {
-    setStatus((s) => ({ ...s, [account.id]: 'Testing…' }));
+    setStatus((s) => ({ ...s, [account.id]: 'Testar …' }));
     try {
       const result = await send<{ message: string }>(`/accounts/${account.id}/test`, 'POST');
       setStatus((s) => ({ ...s, [account.id]: result.message }));
@@ -206,7 +207,13 @@ export function AccountsSection({
   }
 
   async function remove(account: Account) {
-    if (!window.confirm(`Remove ${account.label}? Leona forgets the saved password.`)) {
+    if (
+      !(await confirmAction({
+        title: `Ta bort ${account.label}?`,
+        text: 'Leona glömmer det sparade lösenordet.',
+        action: 'Ta bort',
+      }))
+    ) {
       return;
     }
     await send(`/accounts/${account.id}`, 'DELETE').catch((e) => setError(errorText(e)));
@@ -215,10 +222,10 @@ export function AccountsSection({
 
   return (
     <section className="settings-section" aria-labelledby="accounts-heading">
-      <h3 id="accounts-heading">Accounts</h3>
+      <h3 id="accounts-heading">Konton</h3>
       <p className="hint">
-        Used when Personal is on for a message. Reading is free; sending mail, adding events and
-        controlling devices always ask you first. Passwords are encrypted on this computer.
+        Används när Personligt är på. Leona läser fritt, men frågar alltid innan den skickar mejl,
+        lägger till händelser eller styr enheter. Lösenorden är krypterade på datorn.
       </p>
       {kinds.map(({ kind, title, icon }) => {
         const list = accounts.filter((a) => a.kind === kind);
@@ -233,7 +240,7 @@ export function AccountsSection({
                 disabled={!canSendSecrets && kind !== 'calendar'}
                 onClick={() => setDraft(blank(kind))}
               >
-                Add
+                Lägg till
               </button>
             </div>
             {list.length > 0 && (
@@ -250,12 +257,12 @@ export function AccountsSection({
                       className="secondary small"
                       onClick={() => void test(account)}
                     >
-                      Test
+                      Testa
                     </button>
                     <button
                       type="button"
                       className="message-action"
-                      aria-label={`Edit ${account.label}`}
+                      aria-label={`Ändra ${account.label}`}
                       onClick={() => edit(account)}
                     >
                       <Icon name="pencil" size={15} />
@@ -263,7 +270,7 @@ export function AccountsSection({
                     <button
                       type="button"
                       className="message-action"
-                      aria-label={`Remove ${account.label}`}
+                      aria-label={`Ta bort ${account.label}`}
                       onClick={() => void remove(account)}
                     >
                       <Icon name="trash" size={15} />
@@ -276,16 +283,15 @@ export function AccountsSection({
         );
       })}
       <p className="hint">
-        Receipts you ask Leona to record end up in{' '}
+        Kvitton du ber Leona spara hamnar i{' '}
         <a href="/api/expenses.csv" download="expenses.csv">
-          your expenses spreadsheet (CSV)
+          ditt kalkylark med utgifter (CSV)
         </a>
         .
       </p>
       {!canSendSecrets && (
         <p className="hint">
-          Passwords can only be entered on the computer or over HTTPS (Tailscale), not over plain
-          Wi-Fi.
+          Lösenord går bara att ange på datorn eller via HTTPS (Tailscale), inte över vanligt wifi.
         </p>
       )}
       {draft && (
@@ -297,7 +303,7 @@ export function AccountsSection({
           }}
         >
           <h4>
-            {draft.id ? 'Edit' : 'Add'}{' '}
+            {draft.id ? 'Ändra' : 'Lägg till'}{' '}
             {/* Product names such as Spotify keep their capital letter. */}
             {draft.kind === 'mail' || draft.kind === 'calendar'
               ? kinds.find((k) => k.kind === draft.kind)?.title.toLowerCase()
@@ -305,16 +311,16 @@ export function AccountsSection({
           </h4>
           <TextField
             id="account-label"
-            label="Name"
+            label="Namn"
             value={draft.label}
-            placeholder="For example Adam or Sambo"
+            placeholder="Till exempel Adam eller Sambo"
             onChange={(label) => setDraft({ ...draft, label })}
           />
           {draft.kind === 'mail' && (
             <>
               <TextField
                 id="mail-address"
-                label="E-mail address"
+                label="Mejladress"
                 type="email"
                 autoComplete="username"
                 value={draft.settings.address}
@@ -322,39 +328,41 @@ export function AccountsSection({
               />
               <TextField
                 id="mail-password"
-                label="Password"
+                label="Lösenord"
                 type="password"
                 autoComplete="new-password"
                 value={draft.secret}
                 hint={
-                  draft.id ? 'Leave empty to keep the saved password.' : 'The mailbox password.'
+                  draft.id
+                    ? 'Lämna tomt för att behålla det sparade lösenordet.'
+                    : 'Brevlådans lösenord.'
                 }
                 onChange={(secret) => setDraft({ ...draft, secret })}
               />
               <details className="account-advanced">
-                <summary>Servers (Loopia by default)</summary>
+                <summary>Servrar (Loopia som standard)</summary>
                 <div className="field-grid">
                   <TextField
                     id="imap-host"
-                    label="IMAP server"
+                    label="IMAP-server"
                     value={draft.settings.imapHost}
                     onChange={(v) => setting('imapHost', v)}
                   />
                   <TextField
                     id="imap-port"
-                    label="IMAP port"
+                    label="IMAP-port"
                     value={draft.settings.imapPort}
                     onChange={(v) => setting('imapPort', v)}
                   />
                   <TextField
                     id="smtp-host"
-                    label="SMTP server"
+                    label="SMTP-server"
                     value={draft.settings.smtpHost}
                     onChange={(v) => setting('smtpHost', v)}
                   />
                   <TextField
                     id="smtp-port"
-                    label="SMTP port"
+                    label="SMTP-port"
                     value={draft.settings.smtpPort}
                     onChange={(v) => setting('smtpPort', v)}
                   />
@@ -365,7 +373,7 @@ export function AccountsSection({
           {draft.kind === 'calendar' && (
             <>
               <div className="field">
-                <label htmlFor="calendar-preset">Type</label>
+                <label htmlFor="calendar-preset">Typ</label>
                 <select
                   id="calendar-preset"
                   value={draft.preset}
@@ -381,18 +389,18 @@ export function AccountsSection({
                     });
                   }}
                 >
-                  <option value="icloud">Apple Calendar (iCloud)</option>
-                  <option value="feed">Calendar link (.ics, read only)</option>
-                  <option value="caldav">Other CalDAV server</option>
+                  <option value="icloud">Apple Kalender (iCloud)</option>
+                  <option value="feed">Kalenderlänk (.ics, bara läsa)</option>
+                  <option value="caldav">Annan CalDAV-server</option>
                 </select>
               </div>
               {draft.preset !== 'icloud' && (
                 <TextField
                   id="calendar-url"
-                  label={draft.preset === 'feed' ? 'Calendar link' : 'CalDAV address'}
+                  label={draft.preset === 'feed' ? 'Kalenderlänk' : 'CalDAV-adress'}
                   value={draft.settings.url}
                   placeholder={
-                    draft.preset === 'feed' ? 'webcal://… or https://….ics' : 'https://…'
+                    draft.preset === 'feed' ? 'webcal://… eller https://….ics' : 'https://…'
                   }
                   onChange={(v) => setting('url', v)}
                 />
@@ -401,7 +409,7 @@ export function AccountsSection({
                 <>
                   <TextField
                     id="calendar-user"
-                    label={draft.preset === 'icloud' ? 'Apple ID' : 'Username'}
+                    label={draft.preset === 'icloud' ? 'Apple ID' : 'Användarnamn'}
                     type="email"
                     autoComplete="username"
                     value={draft.settings.username}
@@ -409,15 +417,15 @@ export function AccountsSection({
                   />
                   <TextField
                     id="calendar-password"
-                    label="App-specific password"
+                    label="Appspecifikt lösenord"
                     type="password"
                     autoComplete="new-password"
                     value={draft.secret}
                     hint={
                       draft.preset === 'icloud'
-                        ? 'Create one at account.apple.com › Sign-In and Security › App-Specific Passwords. Your normal Apple ID password does not work here.'
+                        ? 'Skapa ett på account.apple.com › Inloggning och säkerhet › Appspecifika lösenord. Ditt vanliga lösenord fungerar inte här.'
                         : draft.id
-                          ? 'Leave empty to keep the saved password.'
+                          ? 'Lämna tomt för att behålla det sparade lösenordet.'
                           : undefined
                     }
                     onChange={(secret) => setDraft({ ...draft, secret })}
@@ -430,7 +438,7 @@ export function AccountsSection({
             <>
               <ol className="setup-steps">
                 <li>
-                  Open{' '}
+                  Öppna{' '}
                   <a
                     href="https://developer.spotify.com/dashboard"
                     target="_blank"
@@ -438,10 +446,10 @@ export function AccountsSection({
                   >
                     developer.spotify.com/dashboard
                   </a>{' '}
-                  and create an app (Spotify Premium is needed). Choose Web API.
+                  och skapa en app (Spotify Premium krävs). Välj Web API.
                 </li>
                 <li>
-                  Add these redirect URIs exactly:
+                  Lägg till dessa omdirigeringsadresser exakt:
                   {redirectUris.map((uri) => (
                     <code key={uri} className="setup-uri">
                       {uri}
@@ -449,15 +457,15 @@ export function AccountsSection({
                   ))}
                 </li>
                 <li>
-                  For a second person, add their Spotify e-mail under User Management in the app.
+                  För en person till: lägg till deras Spotify-mejl under User Management i appen.
                 </li>
-                <li>Copy the app's Client ID here and connect.</li>
+                <li>Kopiera appens Client ID hit och anslut.</li>
               </ol>
               <TextField
                 id="spotify-client"
                 label="Client ID"
                 value={draft.settings.clientId}
-                placeholder="32 letters and digits"
+                placeholder="32 bokstäver och siffror"
                 onChange={(v) => setting('clientId', v.trim())}
               />
             </>
@@ -466,17 +474,17 @@ export function AccountsSection({
             <>
               <TextField
                 id="home-url"
-                label="Home Assistant address"
+                label="Adress till Home Assistant"
                 value={draft.settings.url}
                 onChange={(v) => setting('url', v)}
               />
               <TextField
                 id="home-token"
-                label="Long-lived access token"
+                label="Långlivad åtkomsttoken"
                 type="password"
                 autoComplete="off"
                 value={draft.secret}
-                hint="Home Assistant › your profile › Security › Long-lived access tokens."
+                hint="Home Assistant › din profil › Säkerhet › Långlivade åtkomsttoken."
                 onChange={(secret) => setDraft({ ...draft, secret })}
               />
             </>
@@ -484,10 +492,10 @@ export function AccountsSection({
           <ErrorAlert error={error} />
           <div className="dialog-actions">
             <button type="button" className="secondary" onClick={() => setDraft(null)}>
-              Cancel
+              Avbryt
             </button>
             <button className="primary" disabled={saving}>
-              {draft.kind === 'spotify' ? 'Connect Spotify' : 'Save account'}
+              {draft.kind === 'spotify' ? 'Anslut Spotify' : 'Spara konto'}
             </button>
           </div>
         </form>

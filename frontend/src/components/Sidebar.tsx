@@ -12,6 +12,8 @@ import { Icon, Mark, PanelToggle, type IconName } from '../icons';
 type RowProps = {
   conversation: Conversation;
   selected: boolean;
+  // The status of a run in this chat, if Leona is working in it.
+  working?: string;
   selectDisabled: boolean;
   deleteDisabled: boolean;
   onSelect: () => void;
@@ -27,6 +29,7 @@ type RowProps = {
 function ConversationRow({
   conversation,
   selected,
+  working,
   selectDisabled,
   deleteDisabled,
   onSelect,
@@ -44,8 +47,8 @@ function ConversationRow({
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  // Enter and Escape hand focus back to the options button (the row itself is disabled during a run);
-  // leaving the field by clicking elsewhere does not.
+  // Enter and Escape hand focus back to the options button; leaving the field by clicking
+  // elsewhere does not.
   const refocus = useRef(false);
   // The field can still report a blur after Enter or Escape has finished the rename.
   const renaming = useRef(false);
@@ -178,20 +181,20 @@ function ConversationRow({
     action: () => void;
     danger?: boolean;
     disabled?: boolean;
-  }[] = [{ label: 'Rename', icon: 'pencil', action: startRename }];
+  }[] = [{ label: 'Byt namn', icon: 'pencil', action: startRename }];
   if (conversation.archived) {
-    items.push({ label: 'Restore', icon: 'restore', action: onArchive });
+    items.push({ label: 'Återställ', icon: 'restore', action: onArchive });
   } else {
     items.push(
-      { label: conversation.pinned ? 'Unpin' : 'Pin', icon: 'pin', action: onPin },
-      { label: 'Archive', icon: 'archive', action: onArchive },
+      { label: conversation.pinned ? 'Lossa' : 'Fäst', icon: 'pin', action: onPin },
+      { label: 'Arkivera', icon: 'archive', action: onArchive },
     );
     if (conversation.projectId) {
-      items.push({ label: 'Remove from project', icon: 'folder', action: () => onMove(0) });
+      items.push({ label: 'Ta bort från projektet', icon: 'folder', action: () => onMove(0) });
     } else {
       items.push(
         ...projects.slice(0, 6).map((p) => ({
-          label: `Move to ${p.name}`,
+          label: `Flytta till ${p.name}`,
           icon: 'folder' as IconName,
           action: () => onMove(p.id),
         })),
@@ -199,7 +202,7 @@ function ConversationRow({
     }
   }
   items.push({
-    label: 'Delete',
+    label: 'Ta bort',
     icon: 'trash',
     action: onDelete,
     danger: true,
@@ -212,7 +215,7 @@ function ConversationRow({
         <input
           ref={field}
           className="rename-field"
-          aria-label="Conversation name"
+          aria-label="Chattens namn"
           value={draft}
           maxLength={60}
           enterKeyHint="done"
@@ -235,20 +238,29 @@ function ConversationRow({
         {conversation.pinned && (
           <span className="pinned-mark">
             <Icon name="pin" size={13} />
-            <span className="visually-hidden">Pinned: </span>
+            <span className="visually-hidden">Fäst: </span>
           </span>
         )}
         <span className="conversation-title">{conversation.title}</span>
-        {conversation.unread && (
+        {working === 'awaiting_approval' ? (
+          <span className="row-waiting">Väntar på dig</span>
+        ) : (
+          working && (
+            <span className="row-working" title="Leona svarar">
+              <span className="visually-hidden">, Leona svarar</span>
+            </span>
+          )
+        )}
+        {conversation.unread && !working && (
           <span className="unread-dot">
-            <span className="visually-hidden">, unread</span>
+            <span className="visually-hidden">, oläst</span>
           </span>
         )}
       </button>
       <button
         ref={trigger}
         className="row-menu-trigger"
-        aria-label={`Options for ${conversation.title}`}
+        aria-label={`Alternativ för ${conversation.title}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -268,7 +280,7 @@ function ConversationRow({
           className="row-menu"
           style={position}
           role="menu"
-          aria-label={`Options for ${conversation.title}`}
+          aria-label={`Alternativ för ${conversation.title}`}
           onKeyDown={onMenuKeyDown}
         >
           <p className="row-menu-title" role="presentation">
@@ -280,7 +292,7 @@ function ConversationRow({
               role="menuitem"
               className={item.danger ? 'danger' : undefined}
               disabled={item.disabled}
-              title={item.disabled ? 'Stop the current run first' : undefined}
+              title={item.disabled ? 'Stoppa svaret först' : undefined}
               onClick={() => choose(item.action)}
             >
               <Icon name={item.icon} size={15} />
@@ -288,7 +300,7 @@ function ConversationRow({
             </button>
           ))}
           <button role="menuitem" className="row-menu-cancel" onClick={close}>
-            Cancel
+            Avbryt
           </button>
         </div>
       )}
@@ -348,7 +360,7 @@ function ProfileSwitcher({
 
   if (!local) {
     return (
-      <div className="profile-chip" title="This device is paired for this profile">
+      <div className="profile-chip" title="Den här enheten är kopplad till profilen">
         {badge}
         <span className="profile-name">{name}</span>
       </div>
@@ -362,7 +374,7 @@ function ProfileSwitcher({
         className="profile-chip"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Profile: ${name}. Switch profile`}
+        aria-label={`Profil: ${name}. Byt profil`}
         title={name}
         onClick={() => setOpen(!open)}
       >
@@ -379,7 +391,7 @@ function ProfileSwitcher({
             tabIndex={-1}
             onClick={() => setOpen(false)}
           />
-          <div className="profile-menu" role="menu" aria-label="Switch profile">
+          <div className="profile-menu" role="menu" aria-label="Byt profil">
             {profiles.map((p) => (
               <button
                 key={p.id}
@@ -406,7 +418,7 @@ function ProfileSwitcher({
               }}
             >
               <Icon name="settings" size={15} />
-              Manage profiles
+              Hantera profiler
             </button>
           </div>
         </>
@@ -415,12 +427,12 @@ function ProfileSwitcher({
   );
 }
 
-// Today, Yesterday, Previous 7 days and Earlier, by the last time each conversation was written in.
+// Grouped as today, yesterday, the previous 7 days and earlier, by the last time each conversation was written in.
 function byDay(conversations: Conversation[]) {
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const day = 24 * 60 * 60 * 1000;
-  const labels = ['Today', 'Yesterday', 'Previous 7 days', 'Earlier'];
+  const labels = ['I dag', 'I går', 'Senaste 7 dagarna', 'Tidigare'];
   const groups = labels.map((label) => ({ label, conversations: [] as Conversation[] }));
   for (const c of conversations) {
     const time = c.updatedAt ? new Date(c.updatedAt).getTime() : 0;
@@ -444,7 +456,8 @@ type SidebarProps = {
   archived: Conversation[];
   showArchived: boolean;
   selectedId: number | null;
-  busy: boolean;
+  // Chats Leona is working in, with the status of each run.
+  working: Record<number, string>;
   deleting: boolean;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
@@ -459,19 +472,19 @@ type SidebarProps = {
   activeProject: number | null;
   onOpenProject: (id: number | null) => void;
   onEditProject: (id: number | 'new') => void;
+  onSearch: () => void;
   onOpenSettings: () => void;
   onOpenAutomations: () => void;
   onCloseDrawer: () => void;
 };
 
+const shortcut = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K';
+
 export function Sidebar(props: SidebarProps) {
-  const [query, setQuery] = useState('');
-  const filter = query.trim().toLowerCase();
   const project = props.projects.find((p) => p.id === props.activeProject) ?? null;
-  const source = (props.showArchived ? props.archived : props.conversations).filter((c) =>
+  const visible = (props.showArchived ? props.archived : props.conversations).filter((c) =>
     project ? c.projectId === project.id : !c.projectId,
   );
-  const visible = source.filter((c) => c.title.toLowerCase().includes(filter));
   const pinned = visible.filter((c) => c.pinned);
   const groups = byDay(visible.filter((c) => !c.pinned));
 
@@ -481,8 +494,9 @@ export function Sidebar(props: SidebarProps) {
         key={c.id}
         conversation={c}
         selected={props.selectedId === c.id}
-        selectDisabled={props.busy || props.deleting}
-        deleteDisabled={(props.busy && props.selectedId === c.id) || props.deleting}
+        working={props.working[c.id]}
+        selectDisabled={props.deleting}
+        deleteDisabled={!!props.working[c.id] || props.deleting}
         onSelect={() => props.onSelect(c.id)}
         onRename={(title) => props.onUpdate(c, { title })}
         onPin={() => props.onUpdate(c, { pinned: !c.pinned })}
@@ -502,11 +516,7 @@ export function Sidebar(props: SidebarProps) {
           <span>Leona</span>
         </a>
         <PanelToggle side="left" open onToggle={props.onTogglePanel} />
-        <button
-          className="drawer-close"
-          aria-label="Close conversations"
-          onClick={props.onCloseDrawer}
-        >
+        <button className="drawer-close" aria-label="Stäng listan" onClick={props.onCloseDrawer}>
           <Icon name="close" size={20} />
         </button>
       </div>
@@ -514,8 +524,8 @@ export function Sidebar(props: SidebarProps) {
         <div className="project-head">
           <button
             className="icon-button"
-            aria-label="Back to all chats"
-            title="All chats"
+            aria-label="Tillbaka till alla chattar"
+            title="Alla chattar"
             onClick={() => props.onOpenProject(null)}
           >
             <Icon name="back" size={16} />
@@ -526,51 +536,43 @@ export function Sidebar(props: SidebarProps) {
           </span>
           <button
             className="icon-button"
-            aria-label={`Settings for ${project.name}`}
-            title="Project settings"
+            aria-label={`Inställningar för ${project.name}`}
+            title="Projektinställningar"
             onClick={() => props.onEditProject(project.id)}
           >
             <Icon name="settings" size={16} />
           </button>
         </div>
       )}
-      <button className="new" disabled={props.busy || props.deleting} onClick={props.onNew}>
+      <button className="new" disabled={props.deleting} onClick={props.onNew}>
         <Icon name="plus" />
-        {project ? 'New chat in project' : 'New conversation'}
+        {project ? 'Ny chatt i projektet' : 'Ny chatt'}
       </button>
-      <label className="search">
+      <button className="search" aria-keyshortcuts="Control+K Meta+K" onClick={props.onSearch}>
         <Icon name="search" size={15} />
-        <input
-          aria-label="Search conversations"
-          placeholder="Search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </label>
-      <nav aria-label={props.showArchived ? 'Archived conversations' : 'Conversations'}>
+        <span>Sök</span>
+        <kbd>{shortcut}</kbd>
+      </button>
+      <nav aria-label={props.showArchived ? 'Arkiverade chattar' : 'Chattar'}>
         {props.showArchived ? (
           <>
             <button className="list-heading back" onClick={() => props.onShowArchived(false)}>
               <Icon name="back" size={14} />
-              Archived
+              Arkiverat
             </button>
             {visible.map(row)}
-            {!visible.length && (
-              <p className="no-results">
-                {filter ? 'No matching conversations' : 'Nothing archived'}
-              </p>
-            )}
+            {!visible.length && <p className="no-results">Inget är arkiverat</p>}
           </>
         ) : (
           <>
-            {!project && !filter && (
+            {!project && (
               <>
                 <div className="label list-heading project-heading">
-                  Projects
+                  Projekt
                   <button
                     className="list-action"
-                    aria-label="New project"
-                    title="New project"
+                    aria-label="Nytt projekt"
+                    title="Nytt projekt"
                     onClick={() => props.onEditProject('new')}
                   >
                     <Icon name="plus" size={14} />
@@ -583,7 +585,7 @@ export function Sidebar(props: SidebarProps) {
                       <span className="conversation-title">{p.name}</span>
                       {props.conversations.some((c) => c.projectId === p.id && c.unread) && (
                         <span className="unread-dot">
-                          <span className="visually-hidden">, unread</span>
+                          <span className="visually-hidden">, oläst</span>
                         </span>
                       )}
                     </button>
@@ -592,14 +594,14 @@ export function Sidebar(props: SidebarProps) {
                 {props.projects.length === 0 && (
                   <button className="project-row quiet" onClick={() => props.onEditProject('new')}>
                     <Icon name="plus" size={15} />
-                    <span className="conversation-title">New project</span>
+                    <span className="conversation-title">Nytt projekt</span>
                   </button>
                 )}
               </>
             )}
             {pinned.length > 0 && (
               <>
-                <div className="label list-heading">Pinned</div>
+                <div className="label list-heading">Fästa</div>
                 {pinned.map(row)}
               </>
             )}
@@ -609,9 +611,8 @@ export function Sidebar(props: SidebarProps) {
                 {group.conversations.map(row)}
               </Fragment>
             ))}
-            {filter && !visible.length && <p className="no-results">No matching conversations</p>}
-            {project && !filter && !visible.length && (
-              <p className="no-results">No chats in the project yet</p>
+            {project && !visible.length && (
+              <p className="no-results">Inga chattar i projektet än</p>
             )}
           </>
         )}
@@ -619,7 +620,7 @@ export function Sidebar(props: SidebarProps) {
       {!props.showArchived && props.archived.length > 0 && (
         <button className="archive-link" onClick={() => props.onShowArchived(true)}>
           <Icon name="archive" size={15} />
-          Archived
+          Arkiverat
           <span className="count">{props.archived.length}</span>
         </button>
       )}
@@ -631,24 +632,24 @@ export function Sidebar(props: SidebarProps) {
         />
         <button
           className="icon-button"
-          aria-label="Automations"
-          title="Automations"
+          aria-label="Automatiseringar"
+          title="Automatiseringar"
           onClick={props.onOpenAutomations}
         >
           <Icon name="clock" />
         </button>
         <button
           className="icon-button"
-          aria-label="Settings"
-          title="Settings"
+          aria-label="Inställningar"
+          title="Inställningar"
           onClick={props.onOpenSettings}
         >
           <Icon name="settings" />
         </button>
         <button
           className="icon-button"
-          aria-label={props.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          title={props.theme === 'dark' ? 'Light theme' : 'Dark theme'}
+          aria-label={props.theme === 'dark' ? 'Byt till ljust tema' : 'Byt till mörkt tema'}
+          title={props.theme === 'dark' ? 'Ljust tema' : 'Mörkt tema'}
           onClick={props.onToggleTheme}
         >
           <Icon name={props.theme === 'dark' ? 'sun' : 'moon'} />

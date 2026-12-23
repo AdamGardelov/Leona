@@ -34,7 +34,7 @@ public partial class SkillService(ChatDb db)
         if (skill is null)
             throw new KeyNotFoundException();
         if (id is null && await db.Skills.CountAsync(ct) >= MaxSkills)
-            throw new ArgumentException("There are too many skills. Remove some under Settings › Skills.");
+            throw new ArgumentException("There are too many skills. Remove some under Inställningar › Färdigheter.");
 
         skill.Name = input.Name.Trim();
         skill.WhenToUse = input.WhenToUse.Trim();

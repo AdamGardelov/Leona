@@ -1,3 +1,4 @@
+import { serverText } from './serverText';
 export type Conversation = {
   id: number;
   title: string;
@@ -218,7 +219,7 @@ export type RunLog = { run: AgentRun; events: RunEvent[]; actions: RunAction[] }
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, init);
   if (!response.ok) {
-    throw new Error('Cannot connect. Check that the backend and Ollama are running.');
+    throw new Error('Leona går inte att nå. Kontrollera att datorn och Ollama är igång.');
   }
   return response.json();
 }
@@ -251,13 +252,13 @@ export async function send<T>(path: string, method: string, body?: unknown): Pro
   if (!response.ok) {
     const message =
       data?.error ?? (Array.isArray(data?.errors) ? data.errors.join(' ') : undefined);
-    throw new ApiError(message ?? `Request failed (${response.status}).`, response.status);
+    throw new ApiError(message ?? `Något gick fel (${response.status}).`, response.status);
   }
   return data as T;
 }
 
 export function errorText(e: unknown) {
-  return e instanceof Error ? e.message : String(e);
+  return serverText(e instanceof Error ? e.message : String(e));
 }
 
 // History stores tool arguments as an excerpt of their JSON; fall back to an empty object.

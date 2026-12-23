@@ -29,7 +29,7 @@ async function toJpeg(file: File): Promise<Blob> {
   canvas.height = Math.round(bitmap.height * scale);
   const context = canvas.getContext('2d');
   if (!context) {
-    throw new Error('This browser cannot prepare images.');
+    throw new Error('Webbläsaren kan inte förbereda bilder.');
   }
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
@@ -37,7 +37,7 @@ async function toJpeg(file: File): Promise<Blob> {
   bitmap.close();
   return await new Promise((resolve, reject) =>
     canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('Could not prepare the image.'))),
+      (blob) => (blob ? resolve(blob) : reject(new Error('Bilden gick inte att förbereda.'))),
       'image/jpeg',
       0.85,
     ),

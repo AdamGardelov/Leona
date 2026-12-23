@@ -514,8 +514,8 @@ public partial class MailService(AccountService accounts)
     }
 
     public static string Preview(MimeMessage message) =>
-        $"From: {message.From}\nTo: {message.To}" + (message.Cc.Count > 0 ? $"\nCc: {message.Cc}" : "") +
-        $"\nSubject: {message.Subject}\n\n{message.TextBody}";
+        $"Från: {message.From}\nTill: {message.To}" + (message.Cc.Count > 0 ? $"\nKopia: {message.Cc}" : "") +
+        $"\nÄmne: {message.Subject}\n\n{message.TextBody}";
 
     public async Task<string> DraftAsync(Account account, Outgoing mail, CancellationToken ct)
     {

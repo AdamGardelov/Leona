@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, send, type Profile, errorText } from '../api';
 import { Icon } from '../icons';
+import { confirmAction } from './Confirm';
 import { ErrorAlert } from './ErrorAlert';
 
 // Managed only on the computer: one profile per person, each with their own chats, accounts and
@@ -42,9 +43,11 @@ export function ProfilesSection({ open, current }: { open: boolean; current: Pro
 
   async function remove(profile: Profile) {
     if (
-      !window.confirm(
-        `Remove ${profile.name}? Their chats, accounts, automations, memories and paired phones are deleted.`,
-      )
+      !(await confirmAction({
+        title: `Ta bort ${profile.name}?`,
+        text: 'Chattar, konton, automatiseringar, minnen och kopplade telefoner tas bort för alltid.',
+        action: 'Ta bort',
+      }))
     ) {
       return;
     }
@@ -59,11 +62,10 @@ export function ProfilesSection({ open, current }: { open: boolean; current: Pro
 
   return (
     <section className="settings-section" aria-labelledby="profiles-heading">
-      <h3 id="profiles-heading">Profiles</h3>
+      <h3 id="profiles-heading">Profiler</h3>
       <p className="hint">
-        Everyone gets their own chats, mail, calendars, automations and notifications. A phone is
-        paired for one profile and only sees that profile. Switch profile on this computer from the
-        sidebar.
+        Var och en får egna chattar, mejl, kalendrar, automatiseringar och aviseringar. En telefon
+        kopplas till en profil och ser bara den. På datorn byter du profil i sidofältet.
       </p>
       <ul className="settings-list">
         {profiles.map((profile) => (
@@ -75,17 +77,17 @@ export function ProfilesSection({ open, current }: { open: boolean; current: Pro
               <b>{profile.name}</b>
               <small>
                 {[
-                  profile.owner && 'Owner · files and terminal',
-                  profile.id === current?.id && 'In use',
+                  profile.owner && 'Ägare · filer och terminal',
+                  profile.id === current?.id && 'Används nu',
                 ]
                   .filter(Boolean)
-                  .join(' · ') || 'Chat, web and personal tools'}
+                  .join(' · ') || 'Chatt, webb och personliga verktyg'}
               </small>
             </span>
             <button
               type="button"
               className="message-action"
-              aria-label={`Rename ${profile.name}`}
+              aria-label={`Byt namn på ${profile.name}`}
               onClick={() => setEditing({ id: profile.id, name: profile.name })}
             >
               <Icon name="pencil" size={15} />
@@ -94,7 +96,7 @@ export function ProfilesSection({ open, current }: { open: boolean; current: Pro
               <button
                 type="button"
                 className="message-action"
-                aria-label={`Remove ${profile.name}`}
+                aria-label={`Ta bort ${profile.name}`}
                 onClick={() => void remove(profile)}
               >
                 <Icon name="trash" size={15} />
@@ -112,24 +114,24 @@ export function ProfilesSection({ open, current }: { open: boolean; current: Pro
           }}
         >
           <input
-            aria-label="Profile name"
+            aria-label="Profilens namn"
             value={editing.name}
             maxLength={30}
-            placeholder="Name"
+            placeholder="Namn"
             autoFocus
             onChange={(e) => setEditing({ ...editing, name: e.target.value })}
           />
           <button type="button" className="secondary small" onClick={() => setEditing(null)}>
-            Cancel
+            Avbryt
           </button>
           <button className="primary small" disabled={!editing.name.trim()}>
-            {editing.id ? 'Rename' : 'Add'}
+            {editing.id ? 'Byt namn' : 'Lägg till'}
           </button>
         </form>
       ) : (
         <button type="button" className="secondary" onClick={() => setEditing({ name: '' })}>
           <Icon name="plus" size={15} />
-          Add profile
+          Lägg till profil
         </button>
       )}
       <ErrorAlert error={error} />
