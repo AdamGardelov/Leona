@@ -9,7 +9,7 @@ numpy==2.5.2
 # What the packages above need, locked as well.
 annotated-doc==0.0.5
 anyio==4.15.1
-certifi==2026.7.22
+certifi==2026.10.18
 click==8.5.0
 filelock==3.32.3
 fsspec==2026.7.0
