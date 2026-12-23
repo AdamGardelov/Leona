@@ -135,7 +135,7 @@ public partial class MailService(AccountService accounts)
     private static async Task<IMailFolder?> SpecialAsync(ImapClient client, SpecialFolder special, string[] names,
         CancellationToken ct)
     {
-        if ((client.Capabilities & ImapCapabilities.SpecialUse) != 0 && client.GetFolder(special) is { } folder)
+        if (client.Capabilities.Contains(ImapCapability.SpecialUse) && client.GetFolder(special) is { } folder)
             return folder;
         foreach (var name in names)
         {
