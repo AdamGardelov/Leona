@@ -38,3 +38,11 @@ updates:
     groups:
       photo:
         patterns: ["*"]
+
+  # SearXNG, pinned in compose.yaml.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7

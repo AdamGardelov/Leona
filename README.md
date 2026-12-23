@@ -30,7 +30,7 @@ In a second terminal:
 
 ```sh
 cd frontend
-npm install
+corepack pnpm install --frozen-lockfile   # exactly the versions in pnpm-lock.yaml
 npm run dev
 ```
 

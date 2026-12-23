@@ -1,2 +1,8 @@
+# New packages are saved with their exact version.
+savePrefix: ''
+# remark-math brings an older KaTeX with a known weakness; give it the version the app uses.
+overrides:
+  micromark-extension-math>katex: 0.19.1
+# esbuild works without its install script, so no package may run one.
 allowBuilds:
-  esbuild: set this to true or false
+  esbuild: false
